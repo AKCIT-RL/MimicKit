@@ -559,6 +559,10 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         # from full-state checkpoints. Default 30 frames = 1 s at 30 Hz
         # (paper: 50 frames at 50 Hz).
         self._measurable_obs = bool(env_config.get("measurable_obs", False))
+        # observation low-pass (2026-11-26, n2k C4): EMA per block on the actor's measurable frame AFTER the sensor
+        # noise, y_t = a * x_t + (1 - a) * y_{t-1}, updated once per policy step, set to the raw frame at reset.
+        # a = 1 (default) = off, bit-identical. The deploy must run the SAME filter on the robot's sensors.
+        self._obs_lpf_cfg = {k: float(env_config.get(k, 1.0)) for k in OBS_LPF_KEYS}
         self._meas_hist_steps = int(env_config.get("measurable_hist_steps", 30))
         # sensor noise on the actor's measurable frame (docs/t1/13); every std
         # defaults to 0, which leaves the env bit-identical
@@ -1429,6 +1433,15 @@ class TaskSoccerEnv(smp_env.SMPEnv):
                 self._obs_noise_cfg, action_dim, 12).to(self._device)
             assert self._obs_noise_std.shape[0] == self._meas_frame_dim
             self._obs_noise_on = bool(torch.any(self._obs_noise_std > 0))
+            self._obs_lpf_alpha = build_obs_lpf_alpha(self._obs_lpf_cfg, action_dim, 12).to(self._device)
+            assert self._obs_lpf_alpha.shape[0] == self._meas_frame_dim
+            self._obs_lpf_on = bool(torch.any(self._obs_lpf_alpha < 1.0))
+            self._obs_lpf_state = torch.zeros([num_envs, self._meas_frame_dim], device=self._device, dtype=torch.float)
+            # with the filter on, the UNFILTERED (noisy) history too: distillation teachers trained without the filter
+            # read it (get_raw_obs), the student and filter-trained teachers read the filtered one (the obs)
+            self._obs_lpf_last_raw = torch.zeros([num_envs, self._meas_frame_dim], device=self._device, dtype=torch.float)
+            self._meas_hist_raw_buf = torch.zeros([num_envs, self._meas_hist_steps, self._meas_frame_dim],
+                                                  device=self._device, dtype=torch.float) if self._obs_lpf_on else None
             self._meas_hist_buf = torch.zeros(
                 [num_envs, self._meas_hist_steps, self._meas_frame_dim],
                 device=self._device, dtype=torch.float)
@@ -1819,8 +1832,15 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         """The frame the actor receives: the measurable frame, corrupted with
         sensor noise when configured. Called once per step (history roll) and
         once per reset (refill). The critic never goes through here."""
-        return steering_util.apply_obs_noise(self._compute_measurable_frame(env_ids),
-                                             self._obs_noise_std)
+        frame = steering_util.apply_obs_noise(self._compute_measurable_frame(env_ids), self._obs_noise_std)
+        if (self._obs_lpf_on):
+            if (env_ids is None):        # the per-step history roll: one filter update
+                self._obs_lpf_last_raw[:] = frame
+                self._obs_lpf_state[:] = apply_obs_lpf(self._obs_lpf_state, frame, self._obs_lpf_alpha)
+                frame = self._obs_lpf_state.clone()
+            else:                        # reset refill: the filter starts at the raw (noisy) frame
+                self._obs_lpf_state[env_ids] = frame
+        return frame
 
     def get_teacher_obs(self):
         """Actor-layout obs whose task-block columns carry the TRUE ball (mask 1) in every history frame:
@@ -1828,6 +1848,15 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         assert self._measurable_obs
         hist = self._meas_hist_buf.clone()
         hist[..., -12:] = self._meas_priv_blk_hist
+        return torch.cat([hist[:, -1], hist.flatten(start_dim=1)], dim=-1)
+
+    def get_raw_obs(self):
+        """Actor-layout obs built from the UNFILTERED (noisy) history when the observation low-pass is on (for
+        distillation teachers trained without it); the actor obs itself when it is off."""
+        assert self._measurable_obs
+        if (not self._obs_lpf_on):
+            return self._compute_obs()
+        hist = self._meas_hist_raw_buf
         return torch.cat([hist[:, -1], hist.flatten(start_dim=1)], dim=-1)
 
     def get_measurable_frame_dim(self):
@@ -1846,7 +1875,7 @@ class TaskSoccerEnv(smp_env.SMPEnv):
             hist = self._meas_hist_buf if env_ids is None else self._meas_hist_buf[env_ids]
             # with noise the frame was drawn ONCE, when it entered the history;
             # re-drawing here would differ from hist[-1] on every call
-            frame = hist[:, -1] if self._obs_noise_on else self._compute_measurable_frame(env_ids)
+            frame = hist[:, -1] if (self._obs_noise_on or self._obs_lpf_on) else self._compute_measurable_frame(env_ids)
             return torch.cat([frame, hist.flatten(start_dim=1)], dim=-1)
         obs = super()._compute_obs(env_ids)
         block = self._compute_task_block(env_ids)
@@ -1933,6 +1962,9 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         if (self._measurable_obs):
             self._meas_hist_buf[:, :-1] = self._meas_hist_buf[:, 1:].clone()
             self._meas_hist_buf[:, -1] = self._compute_actor_frame()
+            if (self._obs_lpf_on):
+                self._meas_hist_raw_buf[:, :-1] = self._meas_hist_raw_buf[:, 1:].clone()
+                self._meas_hist_raw_buf[:, -1] = self._obs_lpf_last_raw
             self._meas_priv_blk_hist[:, :-1] = self._meas_priv_blk_hist[:, 1:].clone()
             self._meas_priv_blk_hist[:, -1] = self._compute_task_block(privileged=True)
         return
@@ -3341,6 +3373,8 @@ class TaskSoccerEnv(smp_env.SMPEnv):
                 # the frame the actor sees on its first post-reset step
                 self._meas_hist_buf[env_ids] = \
                     self._compute_actor_frame(env_ids).unsqueeze(1)
+                if (self._obs_lpf_on):
+                    self._meas_hist_raw_buf[env_ids] = self._meas_hist_buf[env_ids]
                 self._meas_priv_blk_hist[env_ids] = \
                     self._compute_task_block(env_ids, privileged=True).unsqueeze(1)
             self._ball_moving_time[env_ids] = 0.0
@@ -3425,6 +3459,8 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         if (self._measurable_obs):
             self._meas_hist_buf[env_ids] = \
                 self._compute_actor_frame(env_ids).unsqueeze(1)
+            if (self._obs_lpf_on):
+                self._meas_hist_raw_buf[env_ids] = self._meas_hist_buf[env_ids]
             self._meas_priv_blk_hist[env_ids] = \
                 self._compute_task_block(env_ids, privileged=True).unsqueeze(1)
         self._record_reset_prev_states(env_ids)
@@ -3467,6 +3503,8 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         if (self._measurable_obs):
             self._meas_hist_buf[env_ids] = \
                 self._compute_actor_frame(env_ids).unsqueeze(1)
+            if (self._obs_lpf_on):
+                self._meas_hist_raw_buf[env_ids] = self._meas_hist_buf[env_ids]
             self._meas_priv_blk_hist[env_ids] = \
                 self._compute_task_block(env_ids, privileged=True).unsqueeze(1)
         self._record_reset_prev_states(env_ids)
@@ -5034,6 +5072,28 @@ def compute_still_penalty(root_vel_xy, feet_vel_xy, nav_cmd, foot_w):
     pen = base + foot_w * feet
     stop = torch.sum(torch.abs(nav_cmd), dim=-1) < 1e-6
     return torch.where(stop, pen, torch.zeros_like(pen))
+
+
+OBS_LPF_KEYS = ("obs_lpf_gravity", "obs_lpf_ang_vel", "obs_lpf_dof_pos", "obs_lpf_dof_vel")
+
+
+def build_obs_lpf_alpha(cfg, num_dofs, task_dim):
+    """Per-dimension EMA coefficient of the actor's measurable frame, [6 + 3D + task_dim], same block layout as
+    steering_util.build_obs_noise_std: gravity(3) ang_vel(3) dof_pos(D) dof_vel(D) prev_action(D) task(task_dim).
+    prev_action and the task block are never filtered (1). Each a in (0, 1]."""
+    for k in OBS_LPF_KEYS:
+        assert 0.0 < cfg[k] <= 1.0, "{} must be in (0, 1], got {}".format(k, cfg[k])
+    blocks = [torch.full([3], cfg["obs_lpf_gravity"]), torch.full([3], cfg["obs_lpf_ang_vel"]),
+              torch.full([num_dofs], cfg["obs_lpf_dof_pos"]), torch.full([num_dofs], cfg["obs_lpf_dof_vel"]),
+              torch.ones([num_dofs]), torch.ones([task_dim])]
+    return torch.cat(blocks)
+
+
+@torch.jit.script
+def apply_obs_lpf(state, frame, alpha):
+    # type: (Tensor, Tensor, Tensor) -> Tensor
+    """One EMA step: alpha * frame + (1 - alpha) * state (alpha [F] broadcast over envs)."""
+    return alpha * frame + (1.0 - alpha) * state
 
 
 @torch.jit.script

@@ -89,6 +89,15 @@ class IsaacGymEngine(engine.Engine):
         else:
             self._control_mode = engine.ControlMode.none
 
+        # motor model for pd_explicit (n2k C5, 2026-11-26; default off = the constant torque clip, bit-identical):
+        #   motor_vmax: per-dof no-load speed (rad/s) of the object whose dof count matches -> linear torque-speed curve
+        #   motor_vmax_scale_range / motor_effort_scale_range: per-env U(lo, hi) scale of vmax / of the torque limit,
+        #   drawn once at _build_control_tensors with motor_seed (supply sag, heat, unit spread)
+        self._motor_vmax_cfg = config.get("motor_vmax", None)
+        self._motor_vmax_scale_range = [float(v) for v in config.get("motor_vmax_scale_range", [1.0, 1.0])]
+        self._motor_effort_scale_range = [float(v) for v in config.get("motor_effort_scale_range", [1.0, 1.0])]
+        self._motor_seed = int(config.get("motor_seed", 1))
+        self._motor_curve_on = False
         self._position_stiffness = config.get("position_stiffness", None)
         self._position_damping = config.get("position_damping", None)
         if ((self._position_stiffness is None) != (self._position_damping is None)):
@@ -932,7 +941,12 @@ class IsaacGymEngine(engine.Engine):
         return
 
     def _set_actuation_torque(self, torque):
-        torque_clip = torch.clip(torque, -self._torque_lim_raw, self._torque_lim_raw)
+        if (self._motor_curve_on):        # n2k C5: torque-speed curve (pd_explicit only, see _build_motor_model)
+            lim = actuator_util.motor_torque_limit(torque, self._dof_state[..., :, 1], self._motor_torque_lim_raw,
+                                                   self._motor_vmax_raw)
+            torque_clip = torch.clamp(torque, -lim, lim)
+        else:
+            torque_clip = torch.clip(torque, -self._torque_lim_raw, self._torque_lim_raw)
         self._applied_torque_raw[:] = torque_clip  # read by get_dof_forces
         torque_tensor = gymtorch.unwrap_tensor(torque_clip)
         self._gym.set_dof_actuation_force_tensor(self._sim, torque_tensor)
@@ -1231,6 +1245,41 @@ class IsaacGymEngine(engine.Engine):
 
             dof_idx0 = dof_idx1
 
+        self._build_motor_model()
+        return
+
+    def _build_motor_model(self):
+        """n2k C5 motor model (see __init__): the per-env scaled torque limit and the per-env, per-dof vmax read by
+        _set_actuation_torque. The nominal limits the env sees (get_obj_torque_limits) stay unchanged.
+        No-op when nothing is configured."""
+        eff_on = self._motor_effort_scale_range != [1.0, 1.0]
+        if (self._motor_vmax_cfg is None and not eff_on):
+            return
+        assert self._control_mode == engine.ControlMode.pd_explicit, \
+            "the motor model acts on the explicit PD only, got control_mode {}".format(self._control_mode)
+        nd_cfg = None if self._motor_vmax_cfg is None else len(self._motor_vmax_cfg)
+        objs = [i for i in range(self.get_objs_per_env())
+                if self.get_obj_num_dofs(i) > 0 and (nd_cfg is None or self.get_obj_num_dofs(i) == nd_cfg)]
+        assert len(objs) == 1, "motor model: expected one object with {} dofs, got {}".format(nd_cfg, objs)
+        obj = objs[0]
+        dof0 = int(sum(self.get_obj_num_dofs(i) for i in range(obj)))
+        dof1 = dof0 + self.get_obj_num_dofs(obj)
+        n = self.get_num_envs()
+        gen = torch.Generator(device="cpu").manual_seed(self._motor_seed)
+        def draw(rng):
+            lo, hi = rng
+            return (lo + (hi - lo) * torch.rand([n, 1], generator=gen)).to(self._device)
+        eff_scale = draw(self._motor_effort_scale_range)
+        self._motor_torque_lim_raw = self._torque_lim_raw.clone()
+        self._motor_torque_lim_raw[:, dof0:dof1] *= eff_scale
+        self._motor_vmax_raw = torch.full_like(self._torque_lim_raw, float("inf"))
+        if (self._motor_vmax_cfg is not None):
+            vmax = torch.tensor(self._motor_vmax_cfg, device=self._device, dtype=torch.float32)
+            self._motor_vmax_raw[:, dof0:dof1] = vmax.unsqueeze(0) * draw(self._motor_vmax_scale_range)
+        self._motor_curve_on = True
+        print("n2k motor model: obj {} dofs [{}, {}), vmax {} x U{}, torque limit x U{} (seed {}), effort scale mean {:.3f}".format(
+            obj, dof0, dof1, "off" if self._motor_vmax_cfg is None else "per-dof", self._motor_vmax_scale_range,
+            self._motor_effort_scale_range, self._motor_seed, float(eff_scale.mean())))
         return
     
     def _build_obj_dof_dims(self):

@@ -21,3 +21,16 @@ def pd_explicit_torque(kp, kd, tar_dof, dof_pos, dof_vel, friction=None):
         return torque
     fr = torch.minimum(friction, torch.abs(torque)) * torch.sign(torque)
     return torque - fr
+
+
+def motor_torque_limit(torque, dof_vel, torque_lim, vmax):
+    """Per-dof torque limit of a motor with a linear torque-speed curve (n2k C5, 2026-11-26).
+
+    Full torque_lim at rest, none at |dof_vel| = vmax when the torque drives the motion (same sign as the velocity);
+    a braking torque (opposite sign) keeps the full limit. vmax = inf leaves torque_lim unchanged (bit-identical).
+    Real T1 motors lose torque with speed (velocity limits in the official Booster URDF); the plain clip at a constant
+    limit lets a policy lean on full torque at any speed.
+    """
+    cap = torque_lim * torch.clamp(1.0 - torch.abs(dof_vel) / vmax, min=0.0, max=1.0)
+    assisting = (torch.sign(torque) * torch.sign(dof_vel)) > 0
+    return torch.where(assisting, cap, torque_lim)

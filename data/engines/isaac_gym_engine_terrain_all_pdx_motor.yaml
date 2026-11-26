@@ -1,0 +1,31 @@
+# n2k C5 (2026-11-26): isaac_gym_engine_terrain_all_pdx.yaml + the pd_explicit motor model of isaac_gym_engine.py
+# (_build_motor_model). Real T1 motors lose torque with speed (official Booster URDF velocity limits); the plain
+# constant clip let the completa lean on full torque at 2 m/s in sim while the robot caps at ~1.2 m/s.
+# Per env, drawn once: vmax * U(0.7, 1.0) and torque limit * U(0.7, 1.0). Same curve as tools/n2k_gym/speed_battery.py.
+engine_name: "isaac_gym"
+
+control_mode: "pd_explicit"
+control_freq: 30
+sim_freq: 120
+env_spacing: 0 # one global ground; the env spreads fields itself (as in the Isaac Gym twin)
+
+ground:
+  type: "uneven"
+  random_height: 0.02 # m (base; each level below overrides it)
+  horizontal_scale: 0.5 # m (bump spacing)
+  tile_levels:
+  - {random_height: 0.001}
+  - {random_height: 0.005}
+  - {random_height: 0.02}
+  - {random_height: 0.05, horizontal_scale: 0.25, step_height_range: [0.01, 0.02], step_size: [1.0, 2.0], step_density: 0.2}
+  static_friction: 1.0
+  dynamic_friction: 1.0
+  restitution: 0.0
+
+# no-load joint speed (rad/s), contract order (contracts/booster_t1_v1.json joint_order): head yaw/pitch, arms x8,
+# waist, (hip pitch, hip roll, hip yaw, knee, ankle pitch, ankle roll) x2 -- velocity limits of T1_23dof.urdf
+motor_vmax: [41.89, 41.89, 17.59, 17.59, 17.59, 17.59, 17.59, 17.59, 17.59, 17.59, 14.66,
+             15.29, 14.66, 14.66, 14.76, 12.57, 12.57, 15.29, 14.66, 14.66, 14.76, 12.57, 12.57]
+motor_vmax_scale_range: [0.7, 1.0]
+motor_effort_scale_range: [0.7, 1.0]
+motor_seed: 1

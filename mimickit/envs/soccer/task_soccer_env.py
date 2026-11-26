@@ -111,6 +111,11 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         self._reward_still_w = float(env_config.get("reward_still_w", 0.0))
         self._still_foot_w = float(env_config.get("still_foot_w", 0.5))
         self._still_settle_s = float(env_config.get("still_settle_s", 0.0))
+        # trunk-rate stop penalty (2026-11-26, n2k C3): on a zero nav command (after still_settle_s), |w_roll| + |w_pitch|
+        # of the root in its own frame (rad/s). The v05 student rocks its trunk back and forth on the robot when it should
+        # stand, which the base/feet speed of reward_still_w barely sees (tools/n2k_gym/stand_battery.py). 0 = off; the raw
+        # value always reaches the diag log (still_ang_pen_raw).
+        self._reward_still_ang_w = float(env_config.get("reward_still_ang_w", 0.0))
         # evaluation hooks: None = sample; True/False = force nav/kick on
         # every (re)draw; _nav_fixed_cmd [3] replaces the sampled command
         self._nav_force = None
@@ -4824,6 +4829,11 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         settled = (self._time_buf - self._nav_cmd_set_t) >= self._still_settle_s
         still_pen = torch.where(settled, still_pen, torch.zeros_like(still_pen))
         nav_r = nav_r + self._reward_still_w * still_pen
+        # trunk-rate stop penalty (roll + pitch rate in the root frame); always computed for the diag log
+        root_w_body = torch_util.quat_rotate(torch_util.quat_conjugate(root_rot), self._engine.get_root_ang_vel(char_id))
+        still_ang = compute_still_ang_penalty(root_w_body, self._nav_cmd)
+        still_ang = torch.where(settled, still_ang, torch.zeros_like(still_ang))
+        nav_r = nav_r + self._reward_still_ang_w * still_ang
         nav = self._nav_mode
         self._task_reward_buf[:] = torch.where(nav, nav_r, self._task_reward_buf)
         navf = nav.float()
@@ -4833,6 +4843,8 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         d.add_mean("reward_nav_yaw", navf * self._reward_nav_yaw_w * yaw_r)
         d.add_mean("reward_still", navf * self._reward_still_w * still_pen)
         d.add_mean("still_pen_raw", navf * still_pen)
+        d.add_mean("reward_still_ang", navf * self._reward_still_ang_w * still_ang)
+        d.add_mean("still_ang_pen_raw", navf * still_ang)
         d.add_sum("nav_steps", navf)
         d.add_sum("nav_lin_err", navf * torch.sqrt(lin_err2))
         d.add_sum("nav_yaw_err", navf * torch.abs(yaw_err))
@@ -5020,6 +5032,16 @@ def compute_still_penalty(root_vel_xy, feet_vel_xy, nav_cmd, foot_w):
     base = torch.sqrt(torch.sum(torch.square(root_vel_xy), dim=-1))
     feet = torch.mean(torch.sqrt(torch.sum(torch.square(feet_vel_xy), dim=-1)), dim=-1)
     pen = base + foot_w * feet
+    stop = torch.sum(torch.abs(nav_cmd), dim=-1) < 1e-6
+    return torch.where(stop, pen, torch.zeros_like(pen))
+
+
+@torch.jit.script
+def compute_still_ang_penalty(root_ang_vel_body, nav_cmd):
+    # type: (Tensor, Tensor) -> Tensor
+    """Trunk-rate stop penalty: |w_x| + |w_y| (roll + pitch rate, rad/s, root frame) where the whole (vx, vy, wz)
+    command is zero; zero elsewhere. Yaw rate is not penalized. root_ang_vel_body [N, 3], nav_cmd [N, 3] -> [N]."""
+    pen = torch.abs(root_ang_vel_body[:, 0]) + torch.abs(root_ang_vel_body[:, 1])
     stop = torch.sum(torch.abs(nav_cmd), dim=-1) < 1e-6
     return torch.where(stop, pen, torch.zeros_like(pen))
 

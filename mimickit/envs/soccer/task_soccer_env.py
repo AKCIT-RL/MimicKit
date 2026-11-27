@@ -879,6 +879,11 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         # ankle_roll_link collision box of data/assets/t1_deploy/t1.xml (centre, half sizes; foot frame)
         self._kick_foot_box_center = list(env_config.get("kick_foot_box_center", [0.0101079, 0.0, -0.0214208]))
         self._kick_foot_box_half = list(env_config.get("kick_foot_box_half", [0.112434, 0.05, 0.02183]))
+        # foot box of the nav-mode gait terms (_gait_terms_reward), the same keys as task_steering_meas_env; the
+        # default is the T1 box (steering_util.DEFAULT_FOOT_BOX_*). Before 2026-11-27 these keys were ignored here,
+        # so the T2 (tools/n2k_gym/configs/t2*) got the T1 box in its gait terms.
+        self._gait_foot_box_half = tuple(env_config.get("foot_box_half", steering_util.DEFAULT_FOOT_BOX_HALF))
+        self._gait_foot_box_pos = tuple(env_config.get("foot_box_pos", steering_util.DEFAULT_FOOT_BOX_POS))
         # arm-speed penalty (aux stream, doc 25, goal M12): mean over the arm joints of max(|qd| - tol, 0)^2;
         # tol 1.0 rad/s leaves the dataset's own arm motion (RMS 0.78 walking) free. 0 = off
         self._reward_arm_vel_w = float(env_config.get("reward_arm_vel_w", 0.0))
@@ -4802,7 +4807,8 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         because this ground is uneven (terrain_all) and the env has no height lookup, so the
         locomotion env's sole-height test does not apply. body_pos [N, bodies, 3]."""
         if (not hasattr(self, "_gait_foot_corners")):
-            self._gait_foot_corners = steering_util.build_foot_box_corners().to(self._device)
+            self._gait_foot_corners = steering_util.build_foot_box_corners(
+                self._gait_foot_box_half, self._gait_foot_box_pos).to(self._device)
         ids = self._foot_body_ids
         f_pos = body_pos[:, ids, :]
         f_rot = self._engine.get_body_rot(char_id)[:, ids, :]

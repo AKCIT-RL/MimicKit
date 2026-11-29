@@ -151,6 +151,13 @@ class GetupMode:
         free = [i for i, nm in enumerate(self._dof_names())
                 if any(k in nm for k in ("aahead", "shoulder", "elbow", "waist"))]
         self.free_ids = torch.tensor(free, device=dev, dtype=torch.long)
+        fc = float(self.cfg.get("free_clamp", 0.0))
+        if fc > 0.0 and len(free) > 0:  # up3d: arms/head/waist targets limited to q0 +- fc (deploy applies the same clamp)
+            q0f = env._init_dof_pos[self.free_ids]
+            lo, hi = env._action_bound_low.clone(), env._action_bound_high.clone()
+            lo[self.free_ids] = torch.maximum(lo[self.free_ids], q0f - fc)
+            hi[self.free_ids] = torch.minimum(hi[self.free_ids], q0f + fc)
+            env._action_bound_low, env._action_bound_high = lo, hi
         self.vel_lim = torch.full_like(self.tau_lim, -1.0)
         for i, nm in enumerate(self._dof_names()):
             for rx, v in self.cfg["dof_vel_lim"].items():

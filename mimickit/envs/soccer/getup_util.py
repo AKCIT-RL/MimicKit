@@ -83,6 +83,12 @@ _DEFAULTS = {
     "dof_vel_lim": {"aahead_.*": 12.56, ".*_shoulder_.*": 18.84, ".*_elbow_.*": 18.84, "waist_yaw_joint": 10.88,
                     ".*_hip_pitch_joint": 12.5, ".*_hip_roll_joint": 10.9, ".*_hip_yaw_joint": 10.9,
                     ".*_knee_pitch_joint": 11.7, ".*_ankle_pitch_joint": 18.8, ".*_ankle_roll_joint": 12.4},
+    # up3 (minimum motion, exp getup/up3): all weights 0 = up2 behaviour. Free joints = head, arms, waist (they never
+    # saturate and are not needed to stand: up2 spent 51 % of its joint path on arms+head)
+    "w_free_vel": 0.0,                  # sum over free joints of qd^2
+    "w_free_dev": 0.0,                  # sum over free joints of |q - q0|
+    "w_dof_speed": 0.0,                 # sum over all joints of |qd| (total joint path per second)
+    "w_act_dev": 0.0,                   # sum over joints of |clipped target - q|: a target far from the state is a saturated PD
     "style_when_down": 0.0,             # AMP style gain while not standing (state-dependent AMP gate)
 }
 
@@ -142,6 +148,9 @@ class GetupMode:
                         self.kp[i], self.kd[i] = float(v[0]), float(v[1])
                         break
         assert bool((self.tau_lim < 1e6).all()), "getup: torque limits not resolved %s" % self.tau_lim.tolist()
+        free = [i for i, nm in enumerate(self._dof_names())
+                if any(k in nm for k in ("aahead", "shoulder", "elbow", "waist"))]
+        self.free_ids = torch.tensor(free, device=dev, dtype=torch.long)
         self.vel_lim = torch.full_like(self.tau_lim, -1.0)
         for i, nm in enumerate(self._dof_names()):
             for rx, v in self.cfg["dof_vel_lim"].items():
@@ -374,6 +383,13 @@ class GetupMode:
         cmd_ratio = torch.abs(self.kp * (a_clip - q) - self.kd * qd) / self.tau_lim
         reg["torque_cmd_excess"] = tq_scale * c["w_torque_cmd_excess"] * torch.sum(
             torch.clamp(cmd_ratio - float(c["dof_soft_tau"]), min=0.0), dim=-1)
+        qf = q.index_select(-1, self.free_ids)
+        qdf = qd.index_select(-1, self.free_ids)
+        reg["free_vel"] = c["w_free_vel"] * torch.sum(torch.square(qdf), dim=-1)
+        reg["free_dev"] = c["w_free_dev"] * torch.sum(torch.abs(qf - q0[:, self.free_ids]), dim=-1)
+        reg["dof_speed"] = c["w_dof_speed"] * torch.sum(torch.abs(qd), dim=-1)
+        act_dev = torch.abs(a_clip - q)
+        reg["act_dev"] = c["w_act_dev"] * torch.sum(act_dev, dim=-1)
         if (float(c["w_hip_roll"]) != 0.0):
             reg["hip_roll"] = c["w_hip_roll"] * torch.sum(
                 torch.square(q.index_select(-1, self.hip_roll_ids) - q0[:, self.hip_roll_ids]), dim=-1)
@@ -410,6 +426,9 @@ class GetupMode:
             d.add_mean("up_tau_cmd_ratio_max", torch.max(cmd_ratio[m], dim=-1)[0])
             d.add_mean("up_tau_cmd_over1", torch.mean((cmd_ratio[m] > 1.0).float(), dim=-1))
             d.add_mean("up_tq_scale", torch.full((int(m.sum()),), float(self.diag_tq_scale), device=m.device))
+            d.add_mean("up_free_speed", torch.mean(torch.abs(qdf[m]), dim=-1))
+            d.add_mean("up_act_dev", torch.mean(act_dev[m], dim=-1))
+            d.add_mean("up_dof_speed", torch.mean(torch.abs(qd[m]), dim=-1))
             d.add_mean("up_act_rate", torch.sum(torch.square(self.act0[m] - self.act1[m]), dim=-1))
         return
 

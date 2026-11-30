@@ -875,6 +875,8 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         self._action_filter_alpha = float(env_config.get("action_filter_alpha", 1.0))
         # filter only in kick mode (nav/drib take the raw action; the EMA state tracks it, so a switch is smooth)
         self._action_filter_kick_only = bool(env_config.get("action_filter_kick_only", False))
+        # doc 47 G4: EMA alpha used instead of the legacy filter while the get-up router says "down" (0 = off)
+        self._action_filter_down_alpha = float(env_config.get("action_filter_down_alpha", 0.0))
         # with kick_only: alpha ramps linearly from 1 (raw) to action_filter_alpha over this many
         # seconds after the episode enters kick mode (nav->kick switch); 0 = off (full filter at once)
         self._action_filter_kick_ramp_s = float(env_config.get("action_filter_kick_ramp_s", 0.0))
@@ -1207,7 +1209,7 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         return
 
     def _apply_action(self, actions):
-        if (self._action_filter_alpha < 1.0):
+        if (self._action_filter_alpha < 1.0 or (self._action_filter_down_alpha > 0.0 and self._getup is not None)):
             a = self._action_filter_alpha
             filt = torch.where(self._filt_fresh.unsqueeze(-1), actions,
                                a * actions + (1.0 - a) * self._filt_action)
@@ -1226,9 +1228,18 @@ class TaskSoccerEnv(smp_env.SMPEnv):
                     self._filt_kick_born[:] = torch.logical_and(
                         self._filt_kick_born | self._filt_fresh, torch.logical_not(nonkick))
                 filt = torch.where(nonkick.unsqueeze(-1), actions, filt)
+            if (self._action_filter_down_alpha > 0.0 and self._getup is not None):
+                da = self._action_filter_down_alpha
+                fd = torch.where(self._filt_fresh.unsqueeze(-1), actions,
+                                 da * actions + (1.0 - da) * self._filt_action)
+                filt = torch.where(self._getup.down.unsqueeze(-1), fd, filt)
             self._filt_action[:] = filt
             self._filt_fresh[:] = False
             actions = filt
+        if (self._getup is not None and self._getup.clamp_lo is not None):  # student: free-joint clamp only while down
+            gu = self._getup
+            actions = torch.where(gu.down.unsqueeze(-1),
+                                  torch.minimum(torch.maximum(actions, gu.clamp_lo), gu.clamp_hi), actions)
         if (not self._dr_enabled):
             super()._apply_action(actions)
             return
@@ -1730,6 +1741,8 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         return
 
     def _pre_physics_step(self, actions):
+        if (self._getup is not None):
+            self._getup.route_update()
         super()._pre_physics_step(actions)
         if (self._getup is not None):
             self._getup.on_action(actions)

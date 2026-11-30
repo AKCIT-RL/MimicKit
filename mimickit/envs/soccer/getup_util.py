@@ -90,6 +90,16 @@ _DEFAULTS = {
     "w_dof_speed": 0.0,                 # sum over all joints of |qd| (total joint path per second)
     "w_act_dev": 0.0,                   # sum over joints of |clipped target - q|: a target far from the state is a saturated PD
     "style_when_down": 0.0,             # AMP style gain while not standing (state-dependent AMP gate)
+    # student (doc 47 G4, exp getup/nup*): state routing, all off = teacher behaviour. "down" is computed from the
+    # projected gravity and the leg joints only (what the deploy measures; no root height): enter when body z . world z
+    # < route_enter_upz; leave after route_hold_s with upz > route_leave_upz and mean |q - q0| of the legs < route_leg_dev.
+    # With route the free-joint clamp and the env key action_filter_down_alpha (EMA) act only while down.
+    "route": False,
+    "route_enter_upz": 0.6,
+    "route_leave_upz": 0.95,
+    "route_leg_dev": 0.3,
+    "route_hold_s": 0.5,
+    "fall_continue": False,             # body contact ends no episode (natural falls get recovered), ball events still do
 }
 
 
@@ -152,12 +162,21 @@ class GetupMode:
                 if any(k in nm for k in ("aahead", "shoulder", "elbow", "waist"))]
         self.free_ids = torch.tensor(free, device=dev, dtype=torch.long)
         fc = float(self.cfg.get("free_clamp", 0.0))
+        self.route = bool(self.cfg.get("route", False))
+        self.down = torch.zeros(n, device=dev, dtype=torch.bool)
+        self.up_t = torch.zeros(n, device=dev)
+        legs = [i for i, nm in enumerate(self._dof_names()) if any(k in nm for k in ("hip", "knee", "ankle"))]
+        self.leg_ids = torch.tensor(legs, device=dev, dtype=torch.long)
+        self.clamp_lo = self.clamp_hi = None
         if fc > 0.0 and len(free) > 0:  # up3d: arms/head/waist targets limited to q0 +- fc (deploy applies the same clamp)
             q0f = env._init_dof_pos[self.free_ids]
             lo, hi = env._action_bound_low.clone(), env._action_bound_high.clone()
             lo[self.free_ids] = torch.maximum(lo[self.free_ids], q0f - fc)
             hi[self.free_ids] = torch.minimum(hi[self.free_ids], q0f + fc)
-            env._action_bound_low, env._action_bound_high = lo, hi
+            if self.route:  # student: the clamp is applied only while down (env._apply_action)
+                self.clamp_lo, self.clamp_hi = lo, hi
+            else:
+                env._action_bound_low, env._action_bound_high = lo, hi
         self.vel_lim = torch.full_like(self.tau_lim, -1.0)
         for i, nm in enumerate(self._dof_names()):
             for rx, v in self.cfg["dof_vel_lim"].items():
@@ -206,6 +225,8 @@ class GetupMode:
         self.act1[env_ids] = 0.0
         self.act2[env_ids] = 0.0
         self.fresh[env_ids] = True
+        self.down[env_ids] = on
+        self.up_t[env_ids] = 0.0
         self.pose_cls[env_ids] = -1
         ids = env_ids[on]
         m = int(ids.shape[0])
@@ -306,6 +327,29 @@ class GetupMode:
         self.act1[:] = torch.where(f, a, self.act0)
         self.act0[:] = a
         self.fresh[:] = False
+        return
+
+    def route_update(self):
+        """State routing (student): called once per control step before the action is applied."""
+        if not self.route:
+            return
+        env = self._env
+        char_id = env._get_char_id()
+        root_rot = env._engine.get_root_rot(char_id)
+        ez = torch.zeros(root_rot.shape[0], 3, device=env._device)
+        ez[:, 2] = 1.0
+        upz = torch_util.quat_rotate(root_rot, ez)[:, 2]
+        q = env._engine.get_dof_pos(char_id)
+        leg_dev = torch.mean(torch.abs(q[:, self.leg_ids] - env._init_dof_pos[self.leg_ids]), dim=-1)
+        c = self.cfg
+        good = (upz > float(c["route_leave_upz"])) & (leg_dev < float(c["route_leg_dev"]))
+        self.up_t[:] = torch.where(good, self.up_t + env._engine.get_timestep(), torch.zeros_like(self.up_t))
+        enter = upz < float(c["route_enter_upz"])
+        self.down[:] = torch.where(self.down, self.up_t < float(c["route_hold_s"]), enter)
+        d = env._diag
+        d.add_mean("up_route_down", self.down.float())
+        if bool((~self.mode).any()):  # false-positive check: down share in episodes that did not start lying
+            d.add_mean("up_route_down_ng", self.down[~self.mode].float())
         return
 
     def _state(self):
@@ -443,7 +487,10 @@ class GetupMode:
         """Body contact does not end a get-up episode. compute_done writes FAIL over TIME, so a
         lying robot at the time limit must get TIME back (else the episode never ends)."""
         env = self._env
-        fail = (done_buf == fail_val) & self.mode
+        sel = self.mode | bool(self.cfg.get("fall_continue", False))
+        fail = (done_buf == fail_val) & sel
+        if bool(self.cfg.get("fall_continue", False)):
+            env._diag.add_sum("up_nat_falls", (fail & ~self.mode).float())
         timeout = env._time_buf >= env._episode_length
         repl = torch.where(timeout, torch.full_like(done_buf, base_env.DoneFlags.TIME.value),
                            torch.full_like(done_buf, null_val))

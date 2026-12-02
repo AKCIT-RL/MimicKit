@@ -1,0 +1,4 @@
+# kps1x como delta do kps1v (exp refactor/poo F1): resolve igual a mcwamp_t1_soccer_kps1x_env.yaml
+base: mcwamp_t1_soccer_kps1v_env.yaml
+set:
+  kick_pow_p_hi: 1.6757

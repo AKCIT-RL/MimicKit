@@ -37,6 +37,8 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         from envs.soccer.tasks.area import AreaTask
         self._stop_task = StopTask(self)
         self._area_task = AreaTask(self)
+        from envs.soccer.tasks.cow import CowTask
+        self._cow_task = CowTask(self)
         from envs.soccer.tasks.drib import DribTask
         self._drib_task = DribTask(self)
         self._field_length = float(env_config.get("field_length", 14.0))
@@ -3923,78 +3925,22 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         return self._drib_task._cache_drib_reward()
 
     def _cow_active(self):
-        return self._cow_prob > 0.0 or self._cow_force is not None
+        return self._cow_task._cow_active()
 
     def _cow_heading_dir(self, env_ids):
-        root_rot = self._engine.get_root_rot(self._get_char_id())[env_ids]
-        fwd = torch_util.quat_rotate(torch_util.calc_heading_quat(root_rot),
-                                     torch.tensor([1.0, 0.0, 0.0], device=self._device).expand(len(env_ids), 3))
-        return fwd[:, 0:2]
+        return self._cow_task._cow_heading_dir(env_ids)
 
     def _cow_spawn(self, env_ids):
-        """(Re)start the cow scenario of env_ids around the current ball: new virtual opponent, phase 0."""
-        n = len(env_ids)
-        ball = self._get_ball_pos()[env_ids, 0:2]
-        root = self._engine.get_root_pos(self._get_char_id())[env_ids, 0:2]
-        goal = self._goal_pos[env_ids]
-        half_x = 0.5 * self._field_length - 0.3
-        half_y = 0.5 * self._field_width - 0.3
-        lo = torch.stack([-half_x + self._field_offset[env_ids, 0], -half_y + self._field_offset[env_ids, 1]], dim=-1)
-        hi = torch.stack([half_x + self._field_offset[env_ids, 0], half_y + self._field_offset[env_ids, 1]], dim=-1)
-        heading = self._cow_heading_dir(env_ids)
-        opp = cow_util.sample_cow_opponent(ball, heading, goal, self._cow_d_range, np.deg2rad(self._cow_ang_deg),
-                                           self._cow_goal_blend, lo, hi)
-        self._cow_opp[env_ids] = opp
-        self._cow_opp_vel[env_ids] = 0.0
-        self._cow_est[env_ids] = opp
-        self._cow_est_vel[env_ids] = 0.0
-        self._cow_vis[env_ids] = 1.0
-        self._cow_phase[env_ids] = cow_util.PH_CTRL
-        self._cow_hold[env_ids] = 0.0
-        self._cow_since[env_ids] = 0.0
-        self._cow_min_bo[env_ids] = 10.0
-        self._cow_min_ro[env_ids] = 10.0
-        self._cow_axis[env_ids] = heading
-        self._cow_goal0[env_ids] = torch.linalg.norm(goal - ball, dim=-1)
-        self._cow_passed[env_ids] = False
-        return
+        return self._cow_task._cow_spawn(env_ids)
 
     def set_cow_mode(self, env_ids, on, reset_ball=False):
-        """Mid-episode switch (evaluation / transitions). on: dribble+cow with a fresh opponent around the
-        current ball (reset_ball=True also puts a still ball in front of the robot). off: hands the ball to kick."""
-        if (len(env_ids) == 0):
-            return
-        self._cow_mode[env_ids] = bool(on)
-        self._drib_mode[env_ids] = bool(on)
-        if (on):
-            self._nav_mode[env_ids] = False
-            if (reset_ball):
-                self._reset_ball(env_ids, near=True)
-            self._resample_drib_cmd(env_ids)
-            self._cow_spawn_any(env_ids)
-        if (self._virtual_perception):
-            self._reset_perception(env_ids)
-        self._record_reset_prev_states(env_ids)
-        return
+        return self._cow_task.set_cow_mode(env_ids, on, reset_ball=reset_ball)
 
     def _compute_cow_obs_block(self, root_pos, root_rot, env_ids, privileged):
-        """[N, 5] cow block for the steering slots: opponent estimate in the heading frame (true + vis=1 when privileged)."""
-        sel = (lambda t: t) if env_ids is None else (lambda t: t[env_ids])
-        if (privileged):
-            opp, vel, vis = sel(self._cow_opp), sel(self._cow_opp_vel), torch.ones_like(sel(self._cow_vis))
-        else:
-            opp, vel, vis = sel(self._cow_est), sel(self._cow_est_vel), sel(self._cow_vis)
-        heading_inv = torch_util.calc_heading_quat_inv(root_rot)
-        z = torch.zeros_like(opp[:, 0:1])
-        rel = torch_util.quat_rotate(heading_inv, torch.cat([opp - root_pos[:, 0:2], z], dim=-1))[:, 0:2]
-        vel_h = torch_util.quat_rotate(heading_inv, torch.cat([vel, z], dim=-1))[:, 0:2]
-        return cow_util.compute_cow_obs(rel, vel_h, vis, self._cow_obs_scale)
+        return self._cow_task._compute_cow_obs_block(root_pos, root_rot, env_ids, privileged)
 
     def _cow_spawn_any(self, env_ids):
-        if (self._cow2_stage > 0):
-            self._cow2_spawn(env_ids)
-        else:
-            self._cow_spawn(env_ids)
+        return self._cow_task._cow_spawn_any(env_ids)
 
     def _cow2_spawn(self, env_ids, is_a=None):
         """Stage A scenario (doc 40 v2): ball at U[dist] m within +-ang of the heading, rolling at U[speed] in a
@@ -4058,18 +4004,7 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         return
 
     def _cow_ball_friction(self, cow):
-        """Rolling resistance: constant deceleration of the cow balls' planar speed. Returns the [N, 2] velocity."""
-        _bid = self._get_ball_id()
-        _v3 = self._engine.get_root_vel(_bid).clone()
-        if (self._cow_ball_decel > 0.0):
-            dt = self._engine.get_timestep()
-            _sp = torch.linalg.norm(_v3[:, 0:2], dim=-1)
-            _k = torch.clamp(1.0 - self._cow_ball_decel * dt / torch.clamp(_sp, min=1.0e-6), min=0.0)
-            _ids = (cow & (_sp > 0.02)).nonzero(as_tuple=False).flatten()
-            if (_ids.numel() > 0):
-                _v3[_ids, 0:2] = _v3[_ids, 0:2] * _k[_ids].unsqueeze(-1)
-                self._engine.set_root_vel(_ids, _bid, _v3[_ids])
-        return _v3[:, 0:2]
+        return self._cow_task._cow_ball_friction(cow)
 
     def _cow2_cmd_decel(self):
         """Ball deceleration for the speed-calibrated P command (0 -> legacy |P - ball| / p_scale)."""
@@ -4761,141 +4696,7 @@ class TaskSoccerEnv(smp_env.SMPEnv):
                 "cow2p_dmin_mean": ratio(g("cow2p_dmin"), g("cow2p_ev")), "cow2p_verr_mean": ratio(g("cow2p_verr"), g("cow2p_ev"))}
 
     def _update_cow(self):
-        """One tick of the cow episodes: phase machine, rewards (replace the task reward), respawn on
-        success/failure (the episode goes on), opponent estimate (noise/dropout)."""
-        char_id = self._get_char_id()
-        dt = self._engine.get_timestep()
-        root = self._engine.get_root_pos(char_id)[:, 0:2]
-        ball = self._get_ball_pos()[:, 0:2]
-        vel = self._engine.get_root_vel(self._get_ball_id())[:, 0:2]
-        cow = self._cow_mode
-        cf = cow.float()
-        if (self._cow_ball_decel > 0.0):  # rolling resistance: constant deceleration of the ball's horizontal speed
-            _bid = self._get_ball_id()
-            _v3 = self._engine.get_root_vel(_bid).clone()
-            _sp = torch.linalg.norm(_v3[:, 0:2], dim=-1)
-            _k = torch.clamp(1.0 - self._cow_ball_decel * dt / torch.clamp(_sp, min=1.0e-6), min=0.0)
-            _ids = (cow & (_sp > 0.02)).nonzero(as_tuple=False).flatten()
-            if (_ids.numel() > 0):
-                _v3[_ids, 0:2] = _v3[_ids, 0:2] * _k[_ids].unsqueeze(-1)
-                self._engine.set_root_vel(_ids, _bid, _v3[_ids])
-                vel = _v3[:, 0:2]
-        p = self._cow_phase_p
-
-        # reactive opponent (stage 4): after the touch it closes on the ball
-        if (self._cow_opp_speed > 0.0):
-            chase = torch.logical_and(cow, self._cow_phase == cow_util.PH_FLIGHT)
-            u = ball - self._cow_opp
-            u = u / torch.clamp(torch.linalg.norm(u, dim=-1, keepdim=True), min=1.0e-6)
-            ov = torch.where(chase.unsqueeze(-1), u * self._cow_opp_speed, torch.zeros_like(u))
-            self._cow_opp_vel[:] = ov
-            self._cow_opp[:] = self._cow_opp + ov * dt
-
-        old_phase = self._cow_phase.clone()
-        old_since = self._cow_since.clone()
-        (phase, hold, since, min_bo, min_ro, axis, ev) = cow_util.cow_phase_step(
-            self._cow_phase, self._cow_hold, self._cow_since, self._cow_min_bo, self._cow_min_ro, self._cow_axis,
-            ball, vel, root, self._cow_opp, dt, p)
-        self._cow_phase[:] = torch.where(cow, phase, self._cow_phase)
-        self._cow_hold[:] = torch.where(cow, hold, self._cow_hold)
-        self._cow_since[:] = torch.where(cow, since, self._cow_since)
-        self._cow_min_bo[:] = torch.where(cow, min_bo, self._cow_min_bo)
-        self._cow_min_ro[:] = torch.where(cow, min_ro, self._cow_min_ro)
-        self._cow_axis[:] = torch.where(cow.unsqueeze(-1), axis, self._cow_axis)
-        ph = self._cow_phase
-        gate, touch = ev["gate"] & cow, ev["touch"] & cow
-        succ = ev["succ"] & cow
-        fail_ball, fail_contact = ev["fail_ball"] & cow, ev["fail_contact"] & cow
-        fail_lost, fail_time = ev["fail_lost"] & cow, ev["fail_time"] & cow
-        fail = fail_ball | fail_contact | fail_lost | fail_time
-
-        # rewards
-        dist = torch.linalg.norm(ball - root, dim=-1)
-        speed = torch.linalg.norm(vel, dim=-1)
-        near = dribble_util.compute_dribble_near_weight(dist, self._drib_near_dist, self._drib_far_dist)
-        ctrl = near * torch.exp(-torch.square(dist - self._cow_dstar) / self._cow_sigma_d) \
-            * torch.exp(-torch.square(speed) / self._cow_sigma_v)
-        ball3 = self._get_ball_pos()
-        chase_r = soccer_util.compute_ball_chase_reward(
-            self._engine.get_root_pos(char_id), self._prev_root_pos, ball3, self._steer_stop_dist,
-            self._steer_speed_max, dt, self._ball_chase_vel_scale)
-        touch_r = cow_util.compute_cow_touch_reward(ball, vel, self._cow_opp, self._cow_radius, self._cow_margin,
-                                                    self._cow_v_target)
-        clear = torch.clamp((cow_util.ball_pass_clearance(ball, vel, self._cow_opp) - self._cow_radius)
-                            / max(self._cow_margin, 1.0e-6), 0.0, 1.0)
-        goal_t = cow_util.compute_cow_goal_term(ball, vel, self._goal_pos, clear, self._cow_v_target)
-        rec_r = torch.exp(-dist / self._cow_rec_sigma)
-        in0 = (old_phase == cow_util.PH_CTRL) & ~gate
-        in1 = (old_phase == cow_util.PH_TOUCH) | gate
-        in2 = (old_phase == cow_util.PH_FLIGHT) | touch
-        in1 = in1 & ~touch
-        r_ctrl = self._reward_cow_ctrl_w * in0.float() * ctrl
-        r_chase = self._reward_cow_chase_w * in0.float() * (1.0 - near) * chase_r
-        t_win = (self._cow_since <= self._cow_touch_window_s + 1.0e-6) if self._cow_touch_window_s > 0.0 \
-            else torch.ones_like(cow)
-        _past_ok = ((ball - self._cow_opp) * self._cow_axis).sum(-1) > 0.0
-        _g2 = _past_ok.float() if self._cow_ctrl2_past > 0.5 else torch.ones_like(ctrl)
-        r_ctrl2 = self._reward_cow_ctrl2_w * in2.float() * _g2 * ctrl
-        r_chase2 = self._reward_cow_chase2_w * in2.float() * (1.0 - near) * chase_r
-        r_touch = self._reward_cow_touch_w * (in2 & t_win).float() * touch_r
-        r_idle = -self._reward_cow_idle_w * in1.float()
-        r_rec = self._reward_cow_rec_w * in2.float() * rec_r
-        r_goal = self._reward_cow_goal_w * in2.float() * goal_t
-        r_succ = self._reward_cow_succ_w * succ.float()
-        r_fail = -self._reward_cow_fail_w * fail.float()
-        fallen = self._engine.get_root_pos(char_id)[:, 2] < 0.45
-        r_fall = -self._reward_cow_fall_w * fallen.float()
-        r = r_ctrl + r_chase + r_chase2 + r_ctrl2 + r_touch + r_idle + r_rec + r_goal + r_succ + r_fail + r_fall
-        self._task_reward_buf[:] = torch.where(cow, r, self._task_reward_buf)
-
-        # diagnostics
-        d = self._diag
-        d.add_mean("cow_frac", cf)
-        for name, val in (("ctrl", r_ctrl), ("chase", r_chase), ("chase2", r_chase2), ("ctrl2", r_ctrl2), ("touch", r_touch), ("idle", r_idle),
-                          ("rec", r_rec), ("goal", r_goal), ("succ", r_succ), ("fail", r_fail), ("fall", r_fall)):
-            d.add_mean("reward_cow_" + name, cf * val)
-        d.add_sum("cow_steps", cf)
-        d.add_sum("cow_gate", gate.float())
-        d.add_sum("cow_gate_time", gate.float() * old_since)
-        d.add_sum("cow_touch", touch.float())
-        new_pass = ev["pass_ok"] & cow & ~self._cow_passed  # first pass_ok step of the scenario
-        self._cow_passed |= new_pass
-        d.add_sum("cow_pass", new_pass.float())
-        d.add_sum("cow_succ", succ.float())
-        d.add_sum("cow_fail_ball", fail_ball.float())
-        d.add_sum("cow_fail_contact", fail_contact.float())
-        d.add_sum("cow_fail_lost", fail_lost.float())
-        d.add_sum("cow_fail_time", fail_time.float())
-        d.add_sum("cow_fail_time_ctrl", (fail_time & (old_phase == cow_util.PH_CTRL)).float())
-        side = cow_util.cow_side(self._cow_axis, ball, self._cow_opp)
-        end2 = (succ | fail_ball | fail_contact) & (old_phase == cow_util.PH_FLIGHT)
-        d.add_sum("cow_side_pos_succ", (end2 & succ & (side > 0)).float())
-        d.add_sum("cow_side_pos_fail", (end2 & ~succ & (side > 0)).float())
-        d.add_sum("cow_side_neg_succ", (end2 & succ & (side < 0)).float())
-        d.add_sum("cow_side_neg_fail", (end2 & ~succ & (side < 0)).float())
-        gain = self._cow_goal0 - torch.linalg.norm(self._goal_pos - ball, dim=-1)
-        d.add_sum("cow_goal_gain_pos", (succ & (gain > 0)).float())
-        d.add_sum("cow_goal_gain", succ.float() * gain)
-        d.add_sum("cow_opp_dist", cf * torch.linalg.norm(self._cow_opp - ball, dim=-1))
-
-        # respawn finished scenarios in place (episode continues)
-        ids = (succ | fail).nonzero(as_tuple=False).flatten()
-        if (len(ids) > 0):
-            self._reset_ball(ids, near=True)
-            self._cow_spawn(ids)
-            if (self._virtual_perception):
-                self._reset_perception(ids)
-            self._record_reset_prev_states(ids)
-
-        # opponent estimate for the actor: noise + dropout (hold last estimate, vis=0)
-        n = len(cow)
-        keep = torch.rand([n], device=self._device) >= self._cow_vis_dropout_p
-        new_est = self._cow_opp + self._cow_obs_noise_pos * torch.randn_like(self._cow_opp)
-        new_vel = self._cow_opp_vel + self._cow_obs_noise_vel * torch.randn_like(self._cow_opp_vel)
-        self._cow_est[:] = torch.where(keep.unsqueeze(-1), new_est, self._cow_est)
-        self._cow_est_vel[:] = torch.where(keep.unsqueeze(-1), new_vel, self._cow_est_vel)
-        self._cow_vis[:] = keep.float()
-        return
+        return self._cow_task._update_cow()
 
     def _gait_terms_reward(self, char_id, body_pos):
         """G_all of the locomotion env (task_steering_meas_env._cache_aux_reward) in nav mode: the same

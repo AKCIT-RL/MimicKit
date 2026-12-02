@@ -31,6 +31,8 @@ class TaskSoccerEnv(smp_env.SMPEnv):
     """
 
     def __init__(self, env_config, engine_config, num_envs, device, visualize, record_video=False):
+        from envs.soccer.tasks.nav import NavTask
+        self._nav_task = NavTask(self)
         self._field_length = float(env_config.get("field_length", 14.0))
         self._field_width = float(env_config.get("field_width", 9.0))
         self._goal_width = float(env_config.get("goal_width", 2.6))
@@ -3869,144 +3871,22 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         return
 
     def _nav_active(self):
-        return self._nav_cmd_prob > 0.0 or self._nav_force is not None
+        return self._nav_task._nav_active()
 
     def _reset_nav_mode(self, env_ids):
-        """Draw the episode mode (navigate vs kick) and, for navigation, a
-        fresh command with the ball parked far away. Called after _reset_ball
-        and before the history refill, so the refilled frames carry the mode."""
-        if (not self._nav_active() or len(env_ids) == 0):
-            self._nav_mode[env_ids] = False
-            return
-        if (self._nav_force is not None):
-            nav = torch.full([len(env_ids)], bool(self._nav_force), device=self._device, dtype=torch.bool)
-        else:
-            nav = torch.rand([len(env_ids)], device=self._device) < self._nav_cmd_prob
-        self._nav_mode[env_ids] = nav
-        self._nav_vel_filt[env_ids] = 0.0
-        nav_ids = env_ids[nav]
-        if (len(nav_ids) > 0):
-            self._reset_ball(nav_ids, near=False)
-            self._resample_nav_cmd(nav_ids)
-        return
+        self._nav_task._reset_nav_mode(env_ids)
 
     def _resample_nav_cmd(self, env_ids):
-        n = len(env_ids)
-        if (self._nav_fixed_cmd is not None):
-            cmd = torch.as_tensor(self._nav_fixed_cmd, device=self._device, dtype=torch.float)
-            cmd = cmd.reshape(-1, 3).expand(n, 3).clone()
-        else:
-            u = torch.rand([n, 3], device=self._device)
-            lo = torch.tensor([self._nav_vx_range[0], self._nav_vy_range[0], self._nav_yaw_range[0]],
-                              device=self._device)
-            hi = torch.tensor([self._nav_vx_range[1], self._nav_vy_range[1], self._nav_yaw_range[1]],
-                              device=self._device)
-            cmd = (lo + u * (hi - lo)) * self._nav_cmd_scale
-            if (self._nav_axis_prob > 0.0):
-                axis = torch.rand([n], device=self._device) < self._nav_axis_prob
-                kind = torch.randint(0, 4 if self._nav_axis_all else 2, [n], device=self._device)
-                back = kind == 0
-                mag = 0.1 + 0.9 * torch.rand([n], device=self._device)
-                sgn = torch.where(torch.rand([n], device=self._device) < 0.5, -1.0, 1.0)
-                cmd[axis, 2] = 0.0
-                cmd[axis & back, 0] = -mag[axis & back] * abs(self._nav_vx_range[0]) * self._nav_cmd_scale
-                cmd[axis & back, 1] = 0.0
-                lat = axis & (kind == 1)
-                cmd[lat, 0] = 0.0
-                cmd[lat, 1] = sgn[lat] * mag[lat] * self._nav_vy_range[1] * self._nav_cmd_scale
-                fwd = axis & (kind == 2)
-                cmd[fwd, 0] = mag[fwd] * self._nav_vx_range[1] * self._nav_cmd_scale
-                cmd[fwd, 1] = 0.0
-                yaw = axis & (kind == 3)
-                cmd[yaw, 0] = 0.0
-                cmd[yaw, 1] = 0.0
-                cmd[yaw, 2] = sgn[yaw] * mag[yaw] * self._nav_yaw_range[1] * self._nav_cmd_scale
-            still = torch.rand([n], device=self._device) < self._nav_still_prob
-            cmd[still] = 0.0
-        self._nav_cmd[env_ids] = cmd
-        self._nav_cmd_set_t[env_ids] = self._time_buf[env_ids]
-        lo_t, hi_t = self._nav_resample_s
-        self._nav_cmd_time[env_ids] = self._time_buf[env_ids] + lo_t \
-            + (hi_t - lo_t) * torch.rand([n], device=self._device)
-        return
+        self._nav_task._resample_nav_cmd(env_ids)
 
     def _update_nav_cmd(self):
-        """Command resampling; on a resample a nav episode may hand over to
-        kick mode (nav -> kick transition), with the ball placed near."""
-        if (self._kick_to_nav_rate > 0.0 and self._nav_force is None):
-            # kick -> nav mid-episode (per second rate), robot state kept
-            p_step = self._kick_to_nav_rate * self._engine.get_timestep()
-            k2n = torch.logical_and(~self._nonkick_mode(), torch.rand([self.get_num_envs()], device=self._device) < p_step)
-            if (self._kick_to_nav_dist > 0.0):
-                # only near the ball: the far-ball chase must not be cut short
-                root_xy = self._engine.get_root_pos(self._get_char_id())[:, 0:2]
-                k2n = torch.logical_and(k2n, torch.linalg.norm(self._get_ball_pos()[:, 0:2] - root_xy, dim=-1)
-                                        < self._kick_to_nav_dist)
-            k2n_ids = k2n.nonzero(as_tuple=False).flatten()
-            if (len(k2n_ids) > 0):
-                self.set_nav_mode(k2n_ids, True)
-        if ((self._k2n_post_prob > 0.0 or self._k2n_abandon_prob > 0.0) and self._nav_force is None):
-            self._update_k2n_events()
-        due = torch.logical_and(self._nav_mode, self._time_buf >= self._nav_cmd_time)
-        ids = due.nonzero(as_tuple=False).flatten()
-        if (len(ids) == 0):
-            return
-        if (self._nav_switch_prob > 0.0 and self._nav_force is None):
-            sw = torch.rand([len(ids)], device=self._device) < self._nav_switch_prob
-            sw_ids = ids[sw]
-            ids = ids[~sw]
-            if (len(sw_ids) > 0):
-                self.set_nav_mode(sw_ids, False)
-        if (len(ids) > 0):
-            self._resample_nav_cmd(ids)
-        return
+        self._nav_task._update_nav_cmd()
 
     def _update_k2n_events(self):
-        """Event-triggered kick -> nav hand-over (kick episodes only): the first real kick
-        of the episode arms a delayed switch with prob k2n_post_prob; independently the chase
-        may be abandoned at a random time. The robot state is kept."""
-        dt = self._engine.get_timestep()
-        kick_mode = ~self._nonkick_mode()
-        char_id = self._get_char_id()
-        if (self._k2n_post_prob > 0.0):
-            body = self._engine.get_body_pos(char_id)
-            ball = self._get_ball_pos()
-            fd = torch.stack([torch.linalg.norm(body[:, f, :] - ball, dim=-1) for f in self._foot_body_ids],
-                             -1).min(-1).values
-            sp = torch.linalg.norm(self._engine.get_root_vel(self._get_ball_id())[:, 0:2], dim=-1)
-            kicked = kick_mode & ~self._k2n_decided & (fd < self._k2n_kick_dist) & (sp > self._k2n_kick_speed)
-            k_ids = kicked.nonzero(as_tuple=False).flatten()
-            if (len(k_ids) > 0):
-                self._k2n_decided[k_ids] = True
-                lo_d, hi_d = self._k2n_delay_s
-                delay = lo_d + (hi_d - lo_d) * torch.rand([len(k_ids)], device=self._device)
-                take = torch.rand([len(k_ids)], device=self._device) < self._k2n_post_prob
-                self._k2n_left[k_ids] = torch.where(take, delay, torch.full_like(delay, float("inf")))
-        self._k2n_left -= dt
-        self._k2n_abandon_left -= dt
-        fire = kick_mode & ((self._k2n_left <= 0.0) | (self._k2n_abandon_left <= 0.0))
-        f_ids = fire.nonzero(as_tuple=False).flatten()
-        if (len(f_ids) > 0):
-            self.set_nav_mode(f_ids, True)
-        return
+        self._nav_task._update_k2n_events()
 
     def set_nav_mode(self, env_ids, nav):
-        """Mid-episode mode switch (training transitions and evaluation):
-        kick mode gets a ball placed near, nav mode parks it far and draws a
-        command. The robot keeps its state; the histories roll on."""
-        if (len(env_ids) == 0):
-            return
-        self._nav_mode[env_ids] = bool(nav)
-        self._reset_ball(env_ids, near=not nav)
-        if (nav):
-            self._resample_nav_cmd(env_ids)
-        if (self._virtual_perception):
-            self._reset_perception(env_ids)
-        char_id = self._get_char_id()
-        self._stagnation_anchor_pos[env_ids] = self._engine.get_root_pos(char_id)[env_ids]
-        self._stagnation_anchor_time[env_ids] = self._time_buf[env_ids]
-        self._record_reset_prev_states(env_ids)
-        return
+        self._nav_task.set_nav_mode(env_ids, nav)
 
     def _drib_active(self):
         return self._drib_cmd_prob > 0.0 or self._drib_force is not None
@@ -5204,47 +5084,7 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         return r
 
     def _cache_nav_reward(self):
-        """Velocity tracking reward of nav episodes (heading-frame planar
-        velocity and yaw rate); replaces the kick task reward there."""
-        char_id = self._get_char_id()
-        root_rot = self._engine.get_root_rot(char_id)
-        root_vel = self._engine.get_root_vel(char_id)
-        wz = self._engine.get_root_ang_vel(char_id)[:, 2]
-        heading_inv = torch_util.calc_heading_quat_inv(root_rot)
-        v_local = torch_util.quat_rotate(heading_inv, root_vel)[:, 0:2]
-        raw_v_local = v_local
-        raw_yaw_err = self._nav_cmd[:, 2] - wz
-        if (self._nav_vel_filter_s > 0.0):
-            alpha = min(1.0, self._engine.get_timestep() / self._nav_vel_filter_s)
-            vel = torch.cat([v_local, wz.unsqueeze(-1)], dim=-1)
-            self._nav_vel_filt.mul_(1.0 - alpha).add_(alpha * vel)
-            v_local = self._nav_vel_filt[:, 0:2]
-            wz = self._nav_vel_filt[:, 2]
-        lin_err2 = torch.sum(torch.square(self._nav_cmd[:, 0:2] - v_local), dim=-1)
-        yaw_err = self._nav_cmd[:, 2] - wz
-        lin_r = torch.exp(-lin_err2 / self._nav_lin_sigma)
-        yaw_r = torch.exp(-torch.square(yaw_err) / self._nav_yaw_sigma)
-        nav_r = self._reward_nav_lin_w * lin_r + self._reward_nav_yaw_w * yaw_r
-        # stop-command penalty; always computed so the raw value reaches the diag log at weight 0
-        feet_v = self._engine.get_body_vel(char_id)[:, self._foot_body_ids, 0:2]
-        still_pen = compute_still_penalty(raw_v_local, feet_v, self._nav_cmd, self._still_foot_w)
-        settled = (self._time_buf - self._nav_cmd_set_t) >= self._still_settle_s
-        still_pen = torch.where(settled, still_pen, torch.zeros_like(still_pen))
-        nav_r = nav_r + self._reward_still_w * still_pen
-        nav = self._nav_mode
-        self._task_reward_buf[:] = torch.where(nav, nav_r, self._task_reward_buf)
-        navf = nav.float()
-        d = self._diag
-        d.add_mean("nav_frac", navf)
-        d.add_mean("reward_nav_lin", navf * self._reward_nav_lin_w * lin_r)
-        d.add_mean("reward_nav_yaw", navf * self._reward_nav_yaw_w * yaw_r)
-        d.add_mean("reward_still", navf * self._reward_still_w * still_pen)
-        d.add_mean("still_pen_raw", navf * still_pen)
-        d.add_sum("nav_steps", navf)
-        d.add_sum("nav_lin_err", navf * torch.sqrt(lin_err2))
-        d.add_sum("nav_yaw_err", navf * torch.abs(yaw_err))
-        d.add_sum("nav_yaw_err_raw", navf * torch.abs(raw_yaw_err))
-        return
+        self._nav_task._cache_nav_reward()
 
     def _record_reset_prev_states(self, env_ids):
         char_id = self._get_char_id()

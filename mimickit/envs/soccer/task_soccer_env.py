@@ -1036,8 +1036,8 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         # doc 47: get-up (fall recovery) teacher mode; off = byte-identical soccer env
         self._getup = None
         if (bool(env_config.get("getup_enable", False))):
-            from envs.soccer.getup_util import GetupMode
-            self._getup = GetupMode(self, env_config.get("getup", {}))
+            from envs.soccer.tasks.getup import GetupTask
+            self._getup = GetupTask(self, env_config.get("getup", {}))
 
         super().__init__(env_config=env_config, engine_config=engine_config,
                          num_envs=num_envs, device=device, visualize=visualize,

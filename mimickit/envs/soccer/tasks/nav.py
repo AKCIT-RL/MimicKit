@@ -215,10 +215,7 @@ class NavTask(Task):
         yaw_r = torch.exp(-torch.square(yaw_err) / env._nav_yaw_sigma)
         nav_r = env._reward_nav_lin_w * lin_r + env._reward_nav_yaw_w * yaw_r
         # stop-command penalty; always computed so the raw value reaches the diag log at weight 0
-        feet_v = env._engine.get_body_vel(char_id)[:, env._foot_body_ids, 0:2]
-        still_pen = _env_mod().compute_still_penalty(raw_v_local, feet_v, env._nav_cmd, env._still_foot_w)
-        settled = (env._time_buf - env._nav_cmd_set_t) >= env._still_settle_s
-        still_pen = torch.where(settled, still_pen, torch.zeros_like(still_pen))
+        still_pen = env._stop_task.penalty(char_id, raw_v_local)
         nav_r = nav_r + env._reward_still_w * still_pen
         nav = env._nav_mode
         env._task_reward_buf[:] = torch.where(nav, nav_r, env._task_reward_buf)

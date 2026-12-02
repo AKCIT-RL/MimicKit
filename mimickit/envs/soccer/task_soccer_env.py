@@ -33,6 +33,10 @@ class TaskSoccerEnv(smp_env.SMPEnv):
     def __init__(self, env_config, engine_config, num_envs, device, visualize, record_video=False):
         from envs.soccer.tasks.nav import NavTask
         self._nav_task = NavTask(self)
+        from envs.soccer.tasks.stop import StopTask
+        from envs.soccer.tasks.area import AreaTask
+        self._stop_task = StopTask(self)
+        self._area_task = AreaTask(self)
         self._field_length = float(env_config.get("field_length", 14.0))
         self._field_width = float(env_config.get("field_width", 9.0))
         self._goal_width = float(env_config.get("goal_width", 2.6))
@@ -4582,16 +4586,10 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         self._cow2_stay_pos[:] = torch.where(stay_set.unsqueeze(-1), root3[:, 0:2], self._cow2_stay_pos)
         stay_d = torch.linalg.norm(root3[:, 0:2] - self._cow2_stay_pos, dim=-1)  # drift since the touch ended
         # area scenario: tolerance and sigma grow with the distance d0 = |P - ball0| (k = 0: constants, old behaviour)
-        d0 = torch.linalg.norm(P - self._cow2_ball0, dim=-1)
-        hit_d = self._cow2_hit_dist + self._cow2_hit_k * d0
-        sig = self._cow2_p_sigma + self._cow2_p_sigma_k * d0 if self._cow2_p_sigma_k > 0.0 else self._cow2_p_sigma
+        d0, hit_d, sig = self._area_task.tolerance(P)
         touch_r = cow2_util.touch_target_reward(pred, P, sig)
         # robot "still and in a good pose": slow, torso upright, standing height, low trunk angular speed
-        rot = self._engine.get_root_rot(char_id)
-        up_z = torch_util.quat_rotate(rot, torch.tensor([0.0, 0.0, 1.0], device=self._device).expand(rot.shape[0], 3))[:, 2]
-        wnorm = torch.linalg.norm(self._engine.get_root_ang_vel(char_id), dim=-1)
-        rstill = ((rspeed < self._cow2_still_speed) & (up_z >= self._cow2_area_tilt_cos)
-                  & (root3[:, 2] >= self._cow2_area_min_h) & (wnorm < self._cow2_area_wmax))
+        up_z, rstill = self._area_task.robot_still(char_id, rspeed, root3)
         # rest: slow for rest_hold s while rolling (or roll timeout)
         slow = speed < self._cow2_rest_speed
         if (self._cow2_area_ball_vmax > 0.0):  # a ball still rolling slowly inside the area counts as arrived

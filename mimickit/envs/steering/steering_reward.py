@@ -397,6 +397,36 @@ def restore_still_tar_reward(reward, root_pos, prev_root_pos, tar_dir, tar_speed
 
 
 @torch.jit.script
+def compute_feet_clearance_penalty(foot_z, foot_vel_xy, contact, h):
+    # type: (Tensor, Tensor, Tensor, float) -> Tensor
+    """Sum over the feet OFF the ground of max(0, h - dz) * |v_xy|: a swing foot that moves
+    forward low (dragging) pays, a foot in contact or standing still does not.
+
+    foot_z [N, F], foot_vel_xy [N, F, 2], contact [N, F] bool. dz = height above the LOWEST
+    foot, the stance reference on uneven ground without a height lookup; the deficit is capped
+    at h. No gait clock: the swing phase comes from contact, so the policy obs need not change.
+    """
+    dz = foot_z - torch.min(foot_z, dim=-1, keepdim=True)[0]
+    deficit = torch.clamp(h - dz, 0.0, h)
+    speed = torch.linalg.norm(foot_vel_xy, dim=-1)
+    return torch.sum((~contact).to(foot_z.dtype) * deficit * speed, dim=-1)
+
+
+@torch.jit.script
+def compute_speed_gain(speed, lo, hi, k):
+    # type: (Tensor, float, float, float) -> Tensor
+    """Weight multiplier of the gait terms by commanded speed: k at lo, fading
+    linearly to 1 at hi and staying 1 above; 1 below lo (stop commands keep
+    their own terms). k = 1 is the identity (the term's original weight).
+
+    m(v) = 1 + (k - 1) * clip((hi - v) / (hi - lo), 0, 1) for v >= lo, else 1.
+    """
+    ramp = torch.clamp((hi - speed) / (hi - lo), 0.0, 1.0)
+    gain = 1.0 + (k - 1.0) * ramp
+    return torch.where(speed < lo, torch.ones_like(gain), gain)
+
+
+@torch.jit.script
 def compute_still_penalty(root_vel_xy, feet_vel_xy, tar_speed, still_speed, foot_w):
     # type: (Tensor, Tensor, Tensor, float, float) -> Tensor
     """On stop commands only: ||v_root_xy|| + foot_w * mean over feet ||v_foot_xy||.

@@ -1,12 +1,14 @@
 import numpy as np
 import os
 import shutil
+import yaml
 import sys
 import time
 
 import envs.env_builder as env_builder
 import learning.agent_builder as agent_builder
 import util.arg_parser as arg_parser
+import util.config_util as config_util
 from util.logger import Logger
 import util.mp_util as mp_util
 import util.util as util
@@ -85,7 +87,12 @@ def create_output_dir(out_dir):
 
 def copy_file_to_dir(in_path, out_filename, output_dir):
     out_file = os.path.join(output_dir, out_filename)
-    shutil.copy(in_path, out_file)
+    if (config_util.has_inheritance(in_path)):
+        # config com base/set: grava o dict resolvido e completo
+        with open(out_file, "w") as stream:
+            yaml.safe_dump(config_util.load_yaml_config(in_path), stream, sort_keys=False)
+    else:
+        shutil.copy(in_path, out_file)
     return
 
 def set_rand_seed(args):

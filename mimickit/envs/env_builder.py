@@ -4,6 +4,7 @@ import yaml
 import engines.engine_builder as engine_builder
 
 from util.logger import Logger
+import util.config_util as config_util
 
 def build_env(env_file, engine_file, num_envs, device, visualize, record_video=False,
               env_overrides=None):
@@ -67,8 +68,7 @@ def build_env(env_file, engine_file, num_envs, device, visualize, record_video=F
 
 def load_config(file):
     if (file is not None and file != ""):
-        with open(file, "r") as stream:
-            config = yaml.safe_load(stream)
+        config = config_util.load_yaml_config(file)
     else:
         config = None
     return config

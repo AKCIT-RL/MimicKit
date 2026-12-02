@@ -1,6 +1,7 @@
 import yaml
 
 from util.logger import Logger
+import util.config_util as config_util
 
 def build_agent(agent_file, env, device):
     if (agent_file is None or agent_file == ""):
@@ -56,6 +57,5 @@ def build_agent(agent_file, env, device):
     return agent
 
 def load_agent_file(file):
-    with open(file, "r") as stream:
-        agent_config = yaml.safe_load(stream)
+    agent_config = config_util.load_yaml_config(file)
     return agent_config

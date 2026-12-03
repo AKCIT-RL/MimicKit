@@ -2,6 +2,7 @@ import os
 import numpy as np
 import torch
 import yaml
+import util.config_util as config_util
 
 import learning.smp_model as smp_model
 import learning.diff_normalizer as diff_normalizer
@@ -83,8 +84,7 @@ class SMPAgent(ppo_agent.PPOAgent):
         return
 
     def _check_prior_env_config(self, prior_config):
-        with open(prior_config["env_config"], "r") as stream:
-            prior_env_config = yaml.safe_load(stream)
+        prior_env_config = config_util.load_yaml_config(prior_config["env_config"])
        
         env_checks = [
             ("global_obs", self._env._global_obs, False),

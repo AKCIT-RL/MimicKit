@@ -2,6 +2,7 @@ import torch
 import torch.nn.functional as F
 import torch.nn as nn
 import yaml
+import util.config_util as config_util
 
 from diffusers.schedulers import DDPMScheduler, DDIMScheduler
 
@@ -15,8 +16,7 @@ class TinyMDMModel(KinematicBaseModel):
     def __init__(self, config, device):
         super().__init__(config)
 
-        with open(config["env_config"], "r") as stream:
-            env_config = yaml.safe_load(stream)
+        env_config = config_util.load_yaml_config(config["env_config"])
         
         self.num_disc_obs_steps = env_config["num_disc_obs_steps"]
         self._obs_dtype = torch.float32

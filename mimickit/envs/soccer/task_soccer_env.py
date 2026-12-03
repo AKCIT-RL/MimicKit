@@ -37,6 +37,8 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         from envs.soccer.tasks.area import AreaTask
         self._stop_task = StopTask(self)
         self._area_task = AreaTask(self)
+        from envs.soccer.tasks.kickpow import KickPowTask
+        self._kickpow_task = KickPowTask(self)
         from envs.soccer.tasks.kick import KickTask
         self._kick_task = KickTask(self)
         from envs.soccer.tasks.cow2 import Cow2Task
@@ -4153,99 +4155,13 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         return self._kick_task._resample_kick_tgt(env_ids, ball_pos)
 
     def _kick_pow_bench_start(self, env_ids):
-        """n9d: a kick_pow_bench_start_prob share of the power episodes starts as the spatial benchmark does
-        (reset_to_spatial_benchmark + the ball draw of eval_kick_pow_lab), keeping p; the target is redrawn
-        around the new ball. Runs inside _reset_envs right after _reset_ball."""
-        sel = self._kick_pow_on[env_ids] & \
-            (torch.rand([env_ids.shape[0]], device=self._device) < self._kick_pow_bench_start_prob)
-        ids = env_ids[sel]
-        n = ids.shape[0]
-        if (n == 0):
-            return
-        char_id = self._get_char_id()
-        root_pos = self._init_root_pos.unsqueeze(0).repeat(n, 1)
-        if (self._stand_start_root_z is not None):
-            root_pos[:, 2] = self._stand_start_root_z
-        root_pos[:, 0:2] = self._field_offset[ids]
-        root_pos[:, 2] += self._ground_z(ids)
-        root_rot = self._init_root_rot.unsqueeze(0).repeat(n, 1)
-        init_dof = self._init_dof_pos if self._stand_start_dof_pos is None else self._stand_start_dof_pos
-        zero_vel = torch.zeros([n, 3], device=self._device, dtype=torch.float)
-        self._engine.set_root_pos(ids, char_id, root_pos)
-        self._engine.set_root_rot(ids, char_id, root_rot)
-        self._engine.set_root_vel(ids, char_id, zero_vel)
-        self._engine.set_root_ang_vel(ids, char_id, zero_vel)
-        self._engine.set_dof_pos(ids, char_id, init_dof.unsqueeze(0).repeat(n, 1))
-        self._engine.set_dof_vel(ids, char_id, 0.0)
-        self._engine.set_body_vel(ids, char_id, 0.0)
-        self._engine.set_body_ang_vel(ids, char_id, 0.0)
-        self._reset_char_rigid_body_state(ids)
-
-        r = 0.5 + 2.0 * torch.rand([n], device=self._device)
-        th = torch.deg2rad(-40.0 + 80.0 * torch.rand([n], device=self._device))
-        ball_id = self._get_ball_id()
-        ball_pos = torch.zeros([n, 3], device=self._device, dtype=torch.float)
-        ball_pos[:, 0] = r * torch.cos(th) + self._field_offset[ids, 0]
-        ball_pos[:, 1] = r * torch.sin(th) + self._field_offset[ids, 1]
-        ball_pos[:, 2] = self._ball_radius + self._ground_z(ids)
-        ball_rot = torch.zeros([n, 4], device=self._device, dtype=torch.float)
-        ball_rot[:, 3] = 1.0
-        self._engine.set_root_pos(ids, ball_id, ball_pos)
-        self._engine.set_root_rot(ids, ball_id, ball_rot)
-        self._engine.set_root_vel(ids, ball_id, zero_vel)
-        self._engine.set_root_ang_vel(ids, ball_id, zero_vel)
-        self._prev_ball_pos[ids] = ball_pos
-        self._reset_kick_prev(ids, ball_pos)
-
-        goal = self._goal_pos[ids]
-        if (self._kick_tgt_ang_start_samples >= 0):
-            prog = soccer_util.compute_curriculum_progress(
-                self._get_schedule_samples(), self._kick_tgt_ang_start_samples, self._kick_tgt_ang_end_samples)
-            amax = self._kick_tgt_ang_deg_start + prog * (self._kick_tgt_ang_deg - self._kick_tgt_ang_deg_start)
-        else:
-            amax = self._kick_tgt_ang_deg
-        self._kick_tgt[ids] = soccer_util.sample_kick_target(
-            ball_pos[:, 0:2], goal, self._kick_tgt_dist[0], self._kick_tgt_dist[1], float(np.deg2rad(amax)),
-            self._field_length, self._field_width, self._field_offset[ids], self._ball_spawn_margin)
-        return
+        return self._kickpow_task._kick_pow_bench_start(env_ids)
 
     def _resample_kick_pow(self, env_ids, use):
-        """Power p for the kick-target episodes (docs/t1/44): U(lo, 1), lo annealed from kick_pow_p_lo_start to
-        kick_pow_p_lo by samples (top-down curriculum), or kick_pow_p_fixed for evaluation. Resets the event state."""
-        n = env_ids.shape[0]
-        if (self._kick_pow_p_fixed >= 0.0):
-            p = torch.full([n], self._kick_pow_p_fixed, device=self._device)
-        else:
-            lo = self._kick_pow_p_lo
-            if (self._kick_pow_p_lo_start_samples >= 0):
-                prog = soccer_util.compute_curriculum_progress(
-                    self._get_schedule_samples(), self._kick_pow_p_lo_start_samples, self._kick_pow_p_lo_end_samples)
-                lo = self._kick_pow_p_lo_start + prog * (self._kick_pow_p_lo - self._kick_pow_p_lo_start)
-            if (self._kick_pow_adapt):
-                # half of the draws on the frontier [lo, lo + win), the rest on [lo, 1]
-                lo = self._kick_pow_adapt_lo
-                hi = torch.where(torch.rand([n], device=self._device) < self._kick_pow_adapt_front_prob,
-                                 torch.full([n], min(lo + self._kick_pow_adapt_win, self._kick_pow_p_hi), device=self._device),
-                                 torch.full([n], self._kick_pow_p_hi, device=self._device))
-                p = lo + (hi - lo) * torch.rand([n], device=self._device)
-            else:
-                p = lo + (self._kick_pow_p_hi - lo) * torch.rand([n], device=self._device)
-        self._kick_pow_on[env_ids] = use
-        self._kick_pow_p[env_ids] = torch.where(use, p, torch.zeros_like(p))
-        self._kick_pow_n[env_ids] = -1
-        self._kick_pow_peak[env_ids] = 0.0
-        self._kick_pow_derr[env_ids] = 0.0
-        self._kick_pow_paid[env_ids] = False
-        self._kick_pow_paid_t[env_ids] = 0.0
-        self._kick_pow_foot[env_ids] = -1
-        self._gait_air_t[env_ids] = 0.0
-        self._gait_apex[env_ids] = 0.0
-        self._gait_lift_z[env_ids] = 1.0e3  # no lift-off height until the first grounded step: apex stays 0
-        self._kick_pow_k[env_ids] = -1
-        return
+        return self._kickpow_task._resample_kick_pow(env_ids, use)
 
     def _kick_pow_active(self):
-        return torch.logical_and(self._kick_pow_on, ~self._nonkick_mode())
+        return self._kickpow_task._kick_pow_active()
 
 
 

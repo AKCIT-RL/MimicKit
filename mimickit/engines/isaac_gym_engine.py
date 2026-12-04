@@ -220,6 +220,8 @@ class IsaacGymEngine(engine.Engine):
         env_ptr = self.get_env(env_id)
         asset = self._load_asset(asset_file, fix_root)
         obj_id = self._gym.create_actor(env_ptr, asset, start_pose, name, col_group, col_filter, segmentation_id)
+        if (enable_self_collisions and not is_visual):
+            self._apply_mjcf_excludes(env_ptr, obj_id, asset_file)
         
         if (self._enable_dof_force_sensors()):
             self._gym.enable_actor_dof_force_sensors(env_ptr, obj_id)
@@ -624,6 +626,42 @@ class IsaacGymEngine(engine.Engine):
         self._recording = False
         return
     
+    def _apply_mjcf_excludes(self, env_ptr, obj_id, asset_file):
+        """Honour the MJCF <contact><exclude body1 body2> pairs of a self-colliding actor (Zvalley Z01, 2026-12-04).
+
+        Isaac Gym's MJCF importer drops every exclude when the asset also has visual geoms (contype=0:
+        "Could not create contact graph to compute collision filters"). They are applied here as shape filter
+        bits instead: shapes of one actor collide only if (filter1 & filter2) == 0, so pair k sets bit k on the
+        shapes of its two bodies (two bodies share a bit only if they form an excluded pair). Assets without
+        excludes (T1, T2) are untouched. At most 32 pairs; parent-child pairs need no entry (PhysX never
+        collides adjacent links).
+        """
+        pairs = self._mjcf_excludes(asset_file)
+        if (len(pairs) == 0):
+            return
+        assert(len(pairs) <= 32), "{}: {} excluded pairs, at most 32 fit in the shape filter".format(asset_file, len(pairs))
+        body_dict = self._gym.get_actor_rigid_body_dict(env_ptr, obj_id)
+        shape_ranges = self._gym.get_actor_rigid_body_shape_indices(env_ptr, obj_id)
+        props = self._gym.get_actor_rigid_shape_properties(env_ptr, obj_id)
+        for k, (b1, b2) in enumerate(pairs):
+            for b in (b1, b2):
+                assert(b in body_dict), "{}: exclude body {} not in the actor".format(asset_file, b)
+                r = shape_ranges[body_dict[b]]
+                for i in range(r.start, r.start + r.count):
+                    props[i].filter = int(props[i].filter) | (1 << k)
+        self._gym.set_actor_rigid_shape_properties(env_ptr, obj_id, props)
+        return
+
+    def _mjcf_excludes(self, asset_file):
+        if (not hasattr(self, "_mjcf_exclude_cache")):
+            self._mjcf_exclude_cache = dict()
+        if (asset_file not in self._mjcf_exclude_cache):
+            import xml.etree.ElementTree as ET
+            root = ET.parse(asset_file).getroot()
+            pairs = [(e.get("body1"), e.get("body2")) for c in root.findall("contact") for e in c.findall("exclude")]
+            self._mjcf_exclude_cache[asset_file] = pairs
+        return self._mjcf_exclude_cache[asset_file]
+
     def _load_asset(self, file, fix_root):
         asset_cfg = AssetCfg(asset_file=file, fix_root=fix_root)
 

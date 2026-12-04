@@ -93,13 +93,29 @@ def _hinge_sign(axis):
                      "its mirror is not a per-DOF sign flip".format(axis.tolist()))
 
 
+def _tilted_hinge_sign(axis, partner_axis, name, partner):
+    """Mirror sign of a hinge whose axis is off the principal axes (Zvalley Z01 shoulder pitch,
+    (0, 0.961, +-0.276)): the reflection across XZ maps an axial vector a to (-ax, ay, -az); the
+    DOF mirrors to a scalar sign iff that equals +-(partner axis), and the sign is that +-. Only
+    used where _hinge_sign rejects the axis, so principal-axis assets (T1, T2, G1) are unchanged."""
+    a = np.asarray(axis.detach().cpu() if torch.is_tensor(axis) else axis, dtype=np.float64)
+    b = np.asarray(partner_axis.detach().cpu() if torch.is_tensor(partner_axis) else partner_axis,
+                   dtype=np.float64)
+    m = np.array([-a[0], a[1], -a[2]]) / np.linalg.norm(a)
+    d = float(np.dot(m, b / np.linalg.norm(b)))
+    if (abs(abs(d) - 1.0) > 1e-6):
+        raise ValueError("hinge '{}' axis {} does not mirror onto partner '{}' axis {}; its mirror "
+                         "is not a per-DOF sign flip".format(name, a.tolist(), partner, b.tolist()))
+    return 1.0 if d > 0 else -1.0
+
+
 def build_dof_mirror(char_model):
     """Mirror map over the DOF vector: dof_pos, dof_vel and the action.
 
     Returns:
         (perm, signs) as plain lists of length dof_size.
     """
-    names, signs_by_dof, dof_of_joint = [], [], []
+    names, signs_by_dof, dof_of_joint, axes = [], [], [], []
     for j in range(1, char_model.get_num_joints()):
         joint = char_model.get_joint(j)
         dof_dim = joint.get_dof_dim()
@@ -109,7 +125,11 @@ def build_dof_mirror(char_model):
             raise ValueError("joint '{}' has {} DOFs; only 1-DOF hinges are "
                              "supported by the sign-flip mirror".format(joint.name, dof_dim))
         names.append(joint.name)
-        signs_by_dof.append(_hinge_sign(joint.axis))
+        axes.append(joint.axis)
+        try:
+            signs_by_dof.append(_hinge_sign(joint.axis))
+        except ValueError:
+            signs_by_dof.append(None)            # tilted axis: resolved against its partner below
         dof_of_joint.append(joint.dof_idx)
 
     if (dof_of_joint != sorted(dof_of_joint)):
@@ -119,6 +139,9 @@ def build_dof_mirror(char_model):
             len(names), char_model.get_dof_size()))
 
     slot_perm = _pair_indices(names, "joint")
+    for i, p in enumerate(slot_perm):
+        if (signs_by_dof[i] is None):
+            signs_by_dof[i] = _tilted_hinge_sign(axes[i], axes[p], names[i], names[p])
 
     # a partner pair must agree on its sign, otherwise the map is not an involution
     for i, p in enumerate(slot_perm):

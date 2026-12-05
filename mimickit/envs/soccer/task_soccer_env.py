@@ -97,6 +97,14 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         # turns are as rare in the uniform draw (u2/u3 students: fast_2.0 0.31, turn_right 0.21 vs nave5 0.10).
         self._nav_axis_all = bool(env_config.get("nav_axis_all", False))
         self._nav_style_gain = float(env_config.get("nav_style_gain", 1.0))
+        # blow-up guard (off by default): an env whose character state leaves the physical range (non-finite, or
+        # joint/root velocities far above anything the motion data or the policy reaches) is reset in the same
+        # step with zero reward and a FAIL done, so a rare PhysX explosion never reaches the rollout buffers.
+        # Z01 G1 (2026-12-04): one env exploded at ~11M samples (Aux_Reward_Mean -1.9e23) and NaN'd the run.
+        self._blowup_guard = bool(env_config.get("blowup_guard", False))
+        self._blowup_dof_vel = float(env_config.get("blowup_dof_vel", 200.0))
+        self._blowup_root_vel = float(env_config.get("blowup_root_vel", 30.0))
+        self._blowup_root_ang_vel = float(env_config.get("blowup_root_ang_vel", 60.0))
         self._reward_nav_lin_w = float(env_config.get("reward_nav_lin_w", 0.0))
         self._reward_nav_yaw_w = float(env_config.get("reward_nav_yaw_w", 0.0))
         self._nav_lin_sigma = float(env_config.get("nav_lin_sigma", 0.25))
@@ -3043,6 +3051,38 @@ class TaskSoccerEnv(smp_env.SMPEnv):
             self._diag_post_goal_count += pg.float().sum()
         return
 
+    def _post_physics_step(self):
+        super()._post_physics_step()
+        if (self._blowup_guard):
+            self._apply_blowup_guard()
+        return
+
+    def _apply_blowup_guard(self):
+        char_id = self._get_char_id()
+        num_envs = self.get_num_envs()
+        dof_vel = self._engine.get_dof_vel(char_id)
+        root_vel = self._engine.get_root_vel(char_id)
+        root_ang_vel = self._engine.get_root_ang_vel(char_id)
+        state = torch.cat([self._engine.get_root_pos(char_id), self._engine.get_root_rot(char_id), root_vel,
+                           root_ang_vel, self._engine.get_dof_pos(char_id), dof_vel], dim=-1)
+        finite = torch.isfinite(state).all(dim=-1) & torch.isfinite(self._obs_buf.reshape(num_envs, -1)).all(dim=-1) \
+            & torch.isfinite(self._reward_buf) & torch.isfinite(self._aux_reward_buf)
+        inf = float("inf")
+        bad = ~finite \
+            | (torch.nan_to_num(dof_vel, nan=inf).abs().amax(dim=-1) > self._blowup_dof_vel) \
+            | (torch.nan_to_num(root_vel, nan=inf).norm(dim=-1) > self._blowup_root_vel) \
+            | (torch.nan_to_num(root_ang_vel, nan=inf).norm(dim=-1) > self._blowup_root_ang_vel)
+        self._diag.add_sum("blowup_resets", bad.float())
+        env_ids = bad.nonzero(as_tuple=False).flatten()
+        if (len(env_ids) > 0):
+            self._reward_buf[env_ids] = 0.0
+            self._task_reward_buf[env_ids] = 0.0
+            self._aux_reward_buf[env_ids] = 0.0
+            # a sane state (and obs/info) replaces the exploded one before the agent records the step
+            self.reset(env_ids)
+            self._done_buf[env_ids] = base_env.DoneFlags.FAIL.value
+        return
+
     def _update_info(self, env_ids=None):
         super()._update_info(env_ids)
         self._info["aux_reward"] = self._aux_reward_buf
@@ -3166,6 +3206,8 @@ class TaskSoccerEnv(smp_env.SMPEnv):
             samples, self._steer_anneal_start_samples, self._steer_anneal_end_samples)
         diags["ball_behind_curriculum"] = soccer_util.compute_curriculum_progress(
             samples, self._ball_behind_start_samples, self._ball_behind_end_samples)
+        if (self._blowup_guard):
+            diags["blowup_resets"] = sums.get("blowup_resets", 0.0)
         return diags
 
     def record_train_diagnostics(self):

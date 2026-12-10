@@ -1,6 +1,7 @@
 """Laco de distill_kick_nav.py movido para o pacote (doc 48 F4) sem mudar ordem de operacoes, RNG nem prints.
 
 O script em tools/lab/ so le os args e chama main(a)."""
+import os, shutil, sys, time
 
 
 def main(a):

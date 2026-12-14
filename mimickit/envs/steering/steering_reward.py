@@ -235,6 +235,21 @@ def compute_feet_slip_penalty(contact_vel_xy, contact):
 
 
 @torch.jit.script
+def compute_feet_spin_penalty(foot_ang_vel_z, contact):
+    # type: (Tensor, Tensor) -> Tensor
+    """Sum over feet of the squared world yaw rate while in contact.
+
+    foot_ang_vel_z [N, F] world z angular velocity of each foot body,
+    contact [N, F] bool. A planted foot twisting about the vertical (the sole
+    pivoting on the ground) is what this pays; the slip term above sees the
+    lowest corner, which a pivot about that corner leaves at rest. A foot
+    turning in the air (swing) pays nothing.
+    """
+    spin_sq = torch.square(foot_ang_vel_z)
+    return torch.sum(spin_sq * contact.to(spin_sq.dtype), dim=-1)
+
+
+@torch.jit.script
 def compute_feet_yaw_diff_penalty(foot_yaw):
     # type: (Tensor) -> Tensor
     """(yaw_right - yaw_left)^2, wrapped. Booster Gym _reward_feet_yaw_diff, -1.

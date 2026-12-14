@@ -21,6 +21,15 @@ import util.terrain_util as terrain_util
 import util.torch_util as torch_util
 
 
+def ball_friction_shift(env_config, engine_config):
+    """Added to the sampled ball friction (TaskSoccerEnv.__init__): ball_friction_ground_ref - ground friction,
+    or 0 without ball_friction_ground_ref."""
+    ref = env_config.get("ball_friction_ground_ref", None)
+    if (ref is None):
+        return 0.0
+    return float(ref) - float(engine_config.get("ground", {}).get("static_friction", 1.0))
+
+
 class TaskSoccerEnv(smp_env.SMPEnv):
     """Soccer task env (arXiv:2511.03996): one robot, one ball, one goal.
 
@@ -421,6 +430,11 @@ class TaskSoccerEnv(smp_env.SMPEnv):
             default_kg = 80.0 * 4.0 / 3.0 * np.pi * r ** 3
             self._rand_ball_mass_scale = [float(mass_kg[0]) / default_kg, float(mass_kg[1]) / default_kg]
         self._rand_ball_friction = list(env_config.get("rand_ball_friction", [0.2, 1.2]))
+        # ball friction given against a reference ground: PhysX averages the two shapes' friction (measured,
+        # logs/friction_g{0.5,1.0}.json), so on a ground of friction g the ball gets sample + (ref - g) and
+        # (ball + g) / 2 is the effective friction it had on the reference ground. The observed value (critic,
+        # recon) stays the sample. None = no shift (the original behavior, whatever the ground).
+        self._ball_friction_shift = ball_friction_shift(env_config, engine_config)
         self._rand_ball_restitution = list(env_config.get("rand_ball_restitution", [0.1, 0.9]))
 
         self._rand_char_props = bool(env_config.get("rand_char_props", False))
@@ -738,13 +752,19 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         # swing-foot clearance (steering_reward.compute_feet_clearance_penalty), same speed gain; 0 = off
         self._reward_feet_clearance_w = float(env_config.get("reward_feet_clearance_w", 0.0))
         self._feet_clearance_h = float(env_config.get("feet_clearance_h", 0.05))  # m above the lowest foot
+        # planted-foot yaw spin (steering_reward.compute_feet_spin_penalty), same speed gain; 0 = off
+        self._reward_feet_spin_w = float(env_config.get("reward_feet_spin_w", 0.0))
         self._gait_speed_k = float(env_config.get("gait_speed_k", 1.0))
         self._gait_speed_lo = float(env_config.get("gait_speed_lo", 0.1))
         self._gait_speed_hi = float(env_config.get("gait_speed_hi", 0.6))
+        # where the gait terms pay: "nav" (nav episodes only, the original) or "all" (every mode;
+        # outside nav the speed gain is 1, since the nav command is not the kick's speed)
+        self._gait_terms_modes = str(env_config.get("gait_terms_modes", "nav"))
+        assert self._gait_terms_modes in ("nav", "all"), self._gait_terms_modes
         self._gait_terms_diag = bool(env_config.get("gait_terms_diag", False))
         self._gait_terms_on = self._gait_terms_diag or any(
             w != 0.0 for w in (self._reward_feet_slip_w, self._reward_feet_yaw_diff_w, self._reward_feet_lat_dist_w,
-                               self._reward_feet_clearance_w))
+                               self._reward_feet_clearance_w, self._reward_feet_spin_w))
         self._reward_action_rate_w = float(env_config.get("reward_action_rate_w", -1.0))
         self._reward_joint_limit_w = float(env_config.get("reward_joint_limit_w", -100.0))
         # knee-bend shortfall penalty (diagnostic crutch for the straight-leg gait); off by default
@@ -1174,9 +1194,10 @@ class TaskSoccerEnv(smp_env.SMPEnv):
             mass_scale = np.random.uniform(self._rand_ball_mass_scale[0],
                                            self._rand_ball_mass_scale[1])
             if (self._dr_static_deferred):
-                self._ball_props_pending.append((env_id, ball_id, friction, restitution, mass_scale))
+                self._ball_props_pending.append((env_id, ball_id, friction + self._ball_friction_shift,
+                                                 restitution, mass_scale))
             else:
-                self._apply_ball_props(env_id, ball_id, friction, restitution, mass_scale)
+                self._apply_ball_props(env_id, ball_id, friction + self._ball_friction_shift, restitution, mass_scale)
 
         if (self._dr_enabled):
             char_id = self._get_char_id()
@@ -4868,9 +4889,16 @@ class TaskSoccerEnv(smp_env.SMPEnv):
                                                                self._feet_clearance_h)
         speed = torch.linalg.norm(self._nav_cmd[:, 0:2], dim=-1)
         gain = steering_reward.compute_speed_gain(speed, self._gait_speed_lo, self._gait_speed_hi, self._gait_speed_k)
+        spin = steering_reward.compute_feet_spin_penalty(f_ang[..., 2], contact)
         navf = self._nav_mode.float()
-        r = navf * gain * (self._reward_feet_slip_w * slip + self._reward_feet_yaw_diff_w * yaw_diff
-                           + self._reward_feet_lat_dist_w * lat + self._reward_feet_clearance_w * clear)
+        terms = (self._reward_feet_slip_w * slip + self._reward_feet_yaw_diff_w * yaw_diff
+                 + self._reward_feet_lat_dist_w * lat + self._reward_feet_clearance_w * clear)
+        if (self._reward_feet_spin_w != 0.0):
+            terms = terms + self._reward_feet_spin_w * spin
+        if (self._gait_terms_modes == "all"):
+            r = (navf * gain + (1.0 - navf)) * terms
+        else:
+            r = navf * gain * terms
         # raw means and second moments, over all nav steps and over the 0.1-0.5 m/s band, so the
         # doc-12 weight rule (|w| * std = 0.0312) can be applied from a weight-0 run's log
         d = self._diag
@@ -4879,12 +4907,16 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         d.add_mean("gait_gain", navf * gain)
         d.add_mean("reward_gait", r)
         d.add_mean("feet_contact_frac", navf.unsqueeze(-1).mul(contact.float()).mean(dim=-1))
+        offf = 1.0 - navf
         for name, x in (("feet_slip", slip), ("feet_yaw_diff", yaw_diff), ("feet_lat_dist", lat),
-                        ("feet_clearance", clear)):
+                        ("feet_clearance", clear), ("feet_spin", spin)):
             d.add_mean(name + "_raw", navf * x)
             d.add_mean(name + "_sq", navf * x * x)
             d.add_mean(name + "_raw_band", band * x)
             d.add_mean(name + "_sq_band", band * x * x)
+            if (self._gait_terms_modes == "all"):  # the same terms outside nav (kick/switch), for calibration
+                d.add_mean(name + "_raw_off", offf * x)
+                d.add_mean(name + "_sq_off", offf * x * x)
         return r
 
     def _cache_nav_reward(self):

@@ -1,0 +1,52 @@
+# Same clips and weights as data/datasets/dataset_t1_paper.yaml, re-clamped on the foot
+# collider by tools/collider_clamp_motions.py (anchor stance_median: at 0.000 m).
+# Only root z differs from the originals.
+motions:
+- file: data/motions/t1_paper_collider_med/left_kick_1.pkl
+  weight: 2.5
+- file: data/motions/t1_paper_collider_med/left_kick_2.pkl
+  weight: 2.5
+- file: data/motions/t1_paper_collider_med/left_kick_3.pkl
+  weight: 2.5
+- file: data/motions/t1_paper_collider_med/left_kick_4.pkl
+  weight: 2.5
+- file: data/motions/t1_paper_collider_med/left_kick_5.pkl
+  weight: 2.5
+- file: data/motions/t1_paper_collider_med/left_kick_6.pkl
+  weight: 2.5
+- file: data/motions/t1_paper_collider_med/male1_side_step_left.pkl
+  weight: 3.68
+- file: data/motions/t1_paper_collider_med/male1_side_step_right.pkl
+  weight: 2.8
+- file: data/motions/t1_paper_collider_med/male1_walk_back.pkl
+  weight: 10.46
+- file: data/motions/t1_paper_collider_med/male1_walk_turn_around.pkl
+  weight: 9.24
+- file: data/motions/t1_paper_collider_med/male1_walk_turn_change.pkl
+  weight: 9.8
+- file: data/motions/t1_paper_collider_med/male1_walk_turn_left_45.pkl
+  weight: 6.8
+- file: data/motions/t1_paper_collider_med/male1_walk_turn_right_45.pkl
+  weight: 7.5
+- file: data/motions/t1_paper_collider_med/male2_walk_turn_around.pkl
+  weight: 6.22
+- file: data/motions/t1_paper_collider_med/male2_walk_turn_left_135.pkl
+  weight: 5.38
+- file: data/motions/t1_paper_collider_med/male2_walk_turn_left_45.pkl
+  weight: 4.96
+- file: data/motions/t1_paper_collider_med/male2_walk_turn_right_45.pkl
+  weight: 4.8
+- file: data/motions/t1_paper_collider_med/male2_walk_turn_right_90.pkl
+  weight: 4.64
+- file: data/motions/t1_paper_collider_med/right_kick_1.pkl
+  weight: 2.5
+- file: data/motions/t1_paper_collider_med/right_kick_2.pkl
+  weight: 2.5
+- file: data/motions/t1_paper_collider_med/right_kick_3.pkl
+  weight: 2.5
+- file: data/motions/t1_paper_collider_med/right_kick_4.pkl
+  weight: 2.5
+- file: data/motions/t1_paper_collider_med/right_kick_5.pkl
+  weight: 2.5
+- file: data/motions/t1_paper_collider_med/right_kick_6.pkl
+  weight: 2.5

@@ -441,6 +441,9 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         self._dr_seed = env_config.get("dr_seed", None)
         self._dr_foot_bodies = list(env_config.get(
             "dr_foot_bodies", ["left_ankle_roll_link", "right_ankle_roll_link"]))
+        # body that takes the torso mass/CoM draw (critic/recon torso params follow it);
+        # absent = body 0 (root), as before. G1: torso_link (its root is the pelvis).
+        self._dr_torso_body = env_config.get("dr_torso_body", None)
         # the critic sees torso mass/CoM (Table 3) only if asked: it changes the
         # critic input size, which breaks warm-starting from a checkpoint
         self._dr_critic_torso_obs = bool(env_config.get("dr_critic_torso_obs", False))
@@ -457,6 +460,8 @@ class TaskSoccerEnv(smp_env.SMPEnv):
             "disc_foot_bodies", ["left_ankle_roll_link", "right_ankle_roll_link"]))
         self._critic_paper_obs = bool(env_config.get("critic_paper_obs", False))
         self._recon_paper_targets = bool(env_config.get("recon_paper_targets", False))
+        # nominal root height that centres the recon base-height target ((z - h) / 0.1); 0.67 = T1
+        self._recon_base_height = float(env_config.get("recon_base_height", 0.67))
         # per-env ball friction coefficient, filled by _randomize_env_props
         self._ball_friction_samples = []
 
@@ -1269,6 +1274,10 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         self._engine.set_cmd(char_id, clip_action + self._motor_bias)
         return
 
+    def _dr_torso_body_id(self):
+        # kin model body order == sim (common) body order (_validate_envs), and it exists at build time
+        return steering_dr.resolve_torso_body_id(self._kin_char_model.get_body_names(), self._dr_torso_body)
+
     def _randomize_env_props(self, env_id, ball_id):
         """Per-env static randomization, applied at build time (before the sim
         is initialized, which is required by Isaac Gym's GPU pipeline)."""
@@ -1289,7 +1298,8 @@ class TaskSoccerEnv(smp_env.SMPEnv):
             num_bodies = self._engine.get_obj_num_bodies(char_id)
             num_dofs = self._engine.get_obj_num_dofs(char_id)
             params = steering_dr.sample_env_params(self._get_dr_rng(), self._dr_ranges,
-                                                   num_bodies, num_dofs)
+                                                   num_bodies, num_dofs,
+                                                   torso_body_id=self._dr_torso_body_id())
             if (self._dr_foot_props_per_foot):
                 # one draw per foot, Booster order (friction, compliance, restitution), after the env draw
                 rng = self._get_dr_rng()
@@ -1556,7 +1566,10 @@ class TaskSoccerEnv(smp_env.SMPEnv):
                     device=self._device, dtype=torch.float)
 
         action_dim = self._action_space.shape[0]
-        self._prev_action = torch.zeros([num_envs, action_dim], device=self._device, dtype=torch.float)
+        # "no previous action" = the action centre (0 on the T1, init_pose on the G1 EDU):
+        # the action is an absolute joint target, so 0 would be a straight-leg pose there
+        self._prev_action = self.get_action_center().to(torch.float).unsqueeze(0).repeat(num_envs, 1)
+        assert self._prev_action.shape == (num_envs, action_dim)
         self._filt_action = torch.zeros([num_envs, action_dim], device=self._device, dtype=torch.float)
         self._filt_fresh = torch.ones([num_envs], device=self._device, dtype=torch.bool)
         self._filt_kick_steps = torch.zeros([num_envs], device=self._device, dtype=torch.long)
@@ -1772,8 +1785,9 @@ class TaskSoccerEnv(smp_env.SMPEnv):
 
         self._action_rate_buf[:] = soccer_util.compute_action_rate_penalty(actions,
                                                                            self._prev_action)
-        # split rates skip the first step of an episode: _prev_action was zeroed
-        # and the action is an absolute target, so the "rate" would be |a_1|^2
+        # split rates skip the first step of an episode: _prev_action was reset to the
+        # action centre and the action is an absolute target, so the "rate" would be
+        # |a_1 - centre|^2 (|a_1|^2 on the T1)
         first = (self._timestep_buf == 0)
         head = soccer_util.compute_action_rate_penalty(
             actions.index_select(-1, self._head_dof_ids),
@@ -3521,7 +3535,7 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         # comparably; the ball terms stay first (the recency gate only applies to them)
         heading_inv = torch_util.calc_heading_quat_inv(root_rot)
         lin_vel = torch_util.quat_rotate(heading_inv, self._engine.get_root_vel(char_id))
-        height = (root_pos[:, 2:3] - self._ground_z(None, keepdim=True) - 0.67) / 0.1
+        height = (root_pos[:, 2:3] - self._ground_z(None, keepdim=True) - self._recon_base_height) / 0.1
         if (self._dr_enabled):
             lo, hi = self._dr_ranges["torso_mass_scale"]
             clo, chi = self._dr_ranges["torso_com_m"]
@@ -3657,7 +3671,7 @@ class TaskSoccerEnv(smp_env.SMPEnv):
             self._leg_act_rate_buf[env_ids] = 0.0
             if (self._dr_enabled or self._fixed_action_delay_ms is not None):
                 self._engine.reset_action_delay(env_ids)
-            self._prev_action[env_ids] = 0.0
+            self._prev_action[env_ids] = self.get_action_center()
             self._filt_fresh[env_ids] = True
             self._prev_ball_touch[env_ids] = False
             if (self._search_sweep_w != 0.0):
@@ -3668,7 +3682,7 @@ class TaskSoccerEnv(smp_env.SMPEnv):
                 self._head_yaw_prev[env_ids] = torch_util.calc_heading(head_rot)
             self._post_goal_steps_left[env_ids] = 0
             if (self._measurable_obs):
-                # after prev_action is zeroed: the refilled history must match
+                # after prev_action is reset: the refilled history must match
                 # the frame the actor sees on its first post-reset step
                 self._meas_hist_buf[env_ids] = \
                     self._compute_actor_frame(env_ids).unsqueeze(1)
@@ -5166,7 +5180,8 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         because this ground is uneven (terrain_all) and the env has no height lookup, so the
         locomotion env's sole-height test does not apply. body_pos [N, bodies, 3]."""
         if (not hasattr(self, "_gait_foot_corners")):
-            self._gait_foot_corners = steering_util.build_foot_box_corners().to(self._device)
+            # the env foot box (foot_box_half / foot_box_pos; absent = the T1 box, same corners as before)
+            self._gait_foot_corners = self._gait_foot_box_corners.to(self._device)
         ids = self._foot_body_ids
         f_pos = body_pos[:, ids, :]
         f_rot = self._engine.get_body_rot(char_id)[:, ids, :]

@@ -1,0 +1,348 @@
+# g1edu getup = G1 EDU 29 DOF twin of the T1 get-up teacher up3g (mcwamp_t1_soccer_up3g_env.yaml, exp getup/up3g; its
+# history header is there). Body of this file = up3g minus the robot-dependent keys, which come from
+# mcwamp_g1edu_soccer_k01_env.yaml (block at the top and at the end). Not launched, no args/experiment yet: layout only.
+# G1-TODO before any run:
+#  - engine: up3g ran on isaac_lab_engine_terrain_all_pdxa (pd_explicit, T1 regexes for kp/kd/effort); the G1 twin is
+#    data/engines/isaac_lab_engine_flat_field_pdx_g1edu.yaml (deploy-controller gains, flat ground). With plain pos control getup reads the effort limits from the sim and kp = kd = 0
+#    (w_torque_cmd_excess then pays nothing).
+#  - kick/style terms copied from up3g (reward_kick_*, kick_pitch_*, kick_toe_*, reward_torque_sat_w, reward_arm_pose_w
+#    with a placeholder arm target) are T1-calibrated; they matter only in the standing fraction / soccer episodes.
+#  - getup heights: target_h 0.76 = G1 init root, stand_h = target - 0.1 (HiFAR rule, as T1 0.68 / 0.58); head height
+#    terms use torso_link (no head on the G1). Velocity limits from the contract (velocity_limits_rad_s).
+#  - free joints add wrist (the G1 has 6 wrist DOF the T1 lacks); free_clamp 0.10 and every weight kept from up3g.
+char_file: data/assets/g1edu/g1.xml  # G1-TODO: asset being built in parallel (Fase 1); the Lab engine also needs data/assets/g1edu/g1.usd
+zero_center_action: true  # ignored for the bounds while action_center is set (kept for tools that read it)
+# action bounds / normalizer mean centred on the init_pose DOF values (bent knees): policy output 0 (normalized) =
+# init pose instead of straight legs; scale = 1.4 x max distance from the init value to a limit. Still an absolute target.
+action_center: init_pose
+ref_char_offset: [2.0, 0.0, 0.0]
+# root pos (3) + root expmap (3) + 29 DOF in the order of the official mjcf/g1.xml (= main.urdf revolute order):
+# left leg (hip pitch/roll/yaw, knee, ankle pitch/roll), right leg, waist (yaw, roll, pitch),
+# left arm (shoulder pitch/roll/yaw, elbow, wrist roll/pitch/yaw), right arm. BeyondMimic bent-knee pose, root 0.76 m.
+# G1-TODO: confirm that data/assets/g1edu/g1.xml keeps this DOF order (contract joint_order) before the smoke.
+init_pose: [0, 0, 0.76, 0, 0, 0,
+  -0.312, 0.0, 0.0, 0.669, -0.363, 0.0,
+  -0.312, 0.0, 0.0, 0.669, -0.363, 0.0,
+  0.0, 0.0, 0.0,
+  0.2, 0.2, 0.0, 0.6, 0.0, 0.0, 0.0,
+  0.2, -0.2, 0.0, 0.6, 0.0, 0.0, 0.0]
+# T1 [feet, aahead_pitch_link, elbow_yaw (hand end)] -> G1 [feet, torso_link, wrist_yaw (hand end)].
+# G1-TODO: head_link is a FIXED link of main.urdf but NOT a body of the official mjcf/g1.xml (head geoms live in torso_link);
+# use head_link here only if data/assets/g1edu/g1.xml keeps it as a body (the plan's table says head_link).
+key_bodies: [left_ankle_roll_link, right_ankle_roll_link, torso_link, left_wrist_yaw_link,
+  right_wrist_yaw_link]
+contact_bodies: [left_knee_link, left_ankle_pitch_link, left_ankle_roll_link,
+  right_knee_link, right_ankle_pitch_link, right_ankle_roll_link]
+motion_file: data/datasets/dataset_g1edu_soccer.yaml  # G1-TODO: up3g used the T1 accad walk/omni/kick/run collider set; no G1 getup/fall clips (AMP style gain is 0 while down)
+env_name: task_soccer
+camera_mode: track
+episode_length: 10.0
+global_obs: false
+root_height_obs: true
+pose_termination: false
+enable_phase_obs: false
+enable_tar_obs: false
+num_disc_obs_steps: 10
+rand_reset: true
+enable_early_termination: true
+field_length: 14.0
+field_width: 9.0
+goal_width: 2.6
+ball_radius: 0.11
+spawn_margin: 1.0
+ball_soft_reset_far: false
+kick_direction_min_vel: 0.3
+visualize_field: true
+visualize_debug_arrows: true
+ball_spawn_min_dist: 0.3
+ball_spawn_margin: 0.4
+ball_goal_strip_prob: 0.0
+ball_goal_strip_min: 4.8
+ball_goal_core_prob: 0.0
+ball_goal_core_min: 5.6
+ball_goal_core_y: 1.5
+steer_speed_max: 2.0
+steer_stop_dist: 0.45
+steer_anneal_start_samples: 0
+steer_anneal_end_samples: 1
+ball_spawn_near: true
+ball_spawn_front_min: 0.5
+ball_spawn_front_max: 2.0
+ball_spawn_lateral: 0.25
+percep_curriculum_start_samples: 1000000000000
+percep_curriculum_end_samples: 1000000000001
+ball_curriculum_start_samples: 10000001
+ball_curriculum_end_samples: 15000000
+ball_curriculum_far_prob: 0.0
+curriculum_sample_offset: 1229000001.0
+ball_perturb_time_min: 4.0
+ball_perturb_time_max: 8.0
+ball_perturb_teleport_prob: 0.5
+ball_perturb_speed_min: 1.0
+ball_perturb_speed_max: 4.0
+rand_ball_props: true
+rand_ball_friction:
+- 0.1
+- 0.3
+rand_ball_restitution:
+- 0.0
+- 1.0
+domain_randomization: true
+dr_seed: 1
+rand_char_props: false
+char_push_enable: true
+measurable_obs: true
+measurable_hist_steps: 30
+virtual_perception: true
+percep_fov_deg: 90.0
+reward_head_gaze_w: 0.0
+reward_goal_scored_w: 15.0
+reward_ball_approach_w: 50.0
+reward_goal_progress_w: 500.0
+reward_survival_w: 3.0
+reward_termination_w: -200.0
+reward_stagnation_w: -100.0
+reward_kick_sideways_w: 0.0
+reward_kick_forward_w: 0.0
+reward_foot_proximity_w: -5.0
+reward_action_rate_w: -1.0
+reward_joint_limit_w: -0.110531
+reward_knee_bend_w: 0.0
+knee_bend_min: 0.25
+reward_base_accel_w: -0.00073277
+reward_waiting_w: 0.0
+waiting_time_max: 3.0
+stagnation_window: 1.0
+stagnation_move_threshold: 0.1
+ball_contact_dist: 0.25
+foot_min_dist: 0.2
+kick_feet_bodies:
+- left_ankle_roll_link
+- right_ankle_roll_link
+reward_pose_w: 0.5
+reward_vel_w: 0.1
+reward_root_pose_w: 0.15
+reward_root_vel_w: 0.1
+reward_key_pos_w: 0.15
+reward_pose_scale: 0.25
+reward_vel_scale: 0.01
+reward_root_pose_scale: 5.0
+reward_root_vel_scale: 1.0
+reward_key_pos_scale: 10.0
+ball_event_gauss_start_samples: 20000001
+ball_event_gauss_end_samples: 25000000
+ball_event_gauss_prob: 0.0
+ball_event_gauss_sigma: 1.0
+percep_potential_freeze: true
+search_sweep_w: 0.0
+search_sweep_cap: 1.5
+reward_kick_alignment_w: 90.0
+reward_kick_position_w: 2.0
+kick_position_near_dist: 1.5
+ball_behind_start_samples: 20000001
+ball_behind_end_samples: 25000000
+ball_behind_prob: 0.5
+ball_behind_dist_min: 1.0
+ball_behind_dist_max: 4.0
+ball_behind_half_cone_deg: 60.0
+kick_alignment_power: 64.0
+reward_torso_lean_w: 0.0
+torso_lean_max: 0.15
+reward_arm_pose_w: -2.0
+arm_pose_tol: 0.15
+near_ball_penalty_extra: 0.0
+reward_foot_ball_w: 50.0
+reward_kick_contact_w: 100.0
+kick_contact_dist: 0.2
+kick_contact_min_gain: 0.3
+kick_contact_gain_cap: 8.0
+kick_contact_hold_steps: 30
+reward_kick_overspeed_w: -50.0
+kick_overspeed_limit: 6.0
+kick_overspeed_goal_exempt: 2.5
+ball_perturb_enable: false
+stand_start_prob: 0.0
+reward_ball_chase_w: 0.0
+reward_ball_align_w: 0.0
+ball_align_baseline: 1.0
+motion_kick_weight_early: 1.0
+motion_kick_weight_end_samples: 10000001
+motion_kick_weight_ramp_samples: 5000000
+ball_spawn_front_early:
+- 0.35
+- 0.6
+dr_runtime_start_samples: 30000001
+char_push_start_samples: 0
+rand_ball_mass_kg:
+- 0.4
+- 0.45
+reward_stagnation_start_samples: 40000001
+ball_perturb_start_samples: 50000001
+goal_odom_noise: false
+episode_length_late: 10.0
+episode_length_late_start_samples: 50000001
+stage_params:
+- at: 10000001
+- at: 20000001
+  ball_curriculum_far_prob: 0.7
+  reward_ball_chase_w: 20.0
+  reward_ball_align_w: 5.0
+  ball_goal_strip_prob: 0.15
+  ball_goal_core_prob: 0.15
+curriculum_gates:
+- at: 10000000
+  hold_iters: 5
+  min_episodes: 64
+  kicked_ep_frac:
+  - '>='
+  - 0.3
+  ep_fall_rate:
+  - <=
+  - 0.2
+- at: 20000000
+  hold_iters: 5
+  min_episodes: 64
+  kicked_ep_frac:
+  - '>='
+  - 0.22
+  ep_fall_rate:
+  - <=
+  - 0.12
+- at: 30000000
+  hold_iters: 5
+  min_episodes: 64
+  kicked_ep_frac:
+  - '>='
+  - 0.33
+  ep_fall_rate:
+  - <=
+  - 0.14
+- at: 40000000
+  hold_iters: 5
+  min_episodes: 64
+  kicked_ep_frac:
+  - '>='
+  - 0.22
+  ep_fall_rate:
+  - <=
+  - 0.24
+- at: 50000000
+  hold_iters: 5
+  min_episodes: 64
+  kicked_ep_frac:
+  - '>='
+  - 2.0
+critic_paper_obs: true
+recon_paper_targets: true
+dr_critic_torso_obs: true
+obs_noise_gravity: 0.01
+obs_noise_ang_vel: 0.1
+obs_noise_dof_pos: 0.01
+obs_noise_dof_vel: 0.1
+dr_ranges:
+  action_delay_ms:
+  - 0.0
+  - 33.3
+  foot_friction:
+  - 0.1
+  - 2.0
+  foot_compliance:
+  - 0.5
+  - 1.5
+  foot_restitution:
+  - 0.1
+  - 0.9
+dr_foot_props_per_foot: true
+kick_interval_s: 0.0
+kick_lin_vel_std: 0.1
+kick_ang_vel_std: 0.02
+push_interval_s: 5.0
+push_duration_s: 1.0
+push_force_std: 10.0
+push_torque_std: 2.0
+push_impulse_scale: 0.1
+joint_limit_on_action: true
+reward_head_action_rate_w: -0.451349
+reward_leg_action_rate_w: -0.041542
+reward_collision_w: -0.089033
+kick_still_speed: 0.5
+reward_kick_chapa_w: 100.0
+reward_torque_sat_w: -1000.0
+reward_arm_vel_w: -0.25
+kick_pitch_gate_prev: true
+kick_pitch_mix: 1.0
+kick_pitch_sigma_deg: 15.0
+reward_kick_pitch_dense_w: -2500.0
+reward_kick_toe_face_w: -1000.0
+reward_kick_toe_out_w: 300.0
+kick_toe_out_target_deg: 20.0
+kick_toe_out_sigma_deg: 12.0
+reward_kick_pitch_target_w: 200.0
+kick_pitch_target_deg: -15.0
+kick_pitch_target_sigma_deg: 20.0
+kick_style_aim_mix: 1.0
+reward_ball_oob_w: -50.0
+reward_kick_direction_w: 100.0
+reward_kick_impulse_w: 10.0
+kick_impulse_cap: 8.0
+reward_joint_acc_w: -0.5
+joint_acc_scale: 0.0001
+kick_gain_cap_per_m: 0.0
+kick_gain_cap_max: 8.0
+action_filter_alpha: 0.25
+getup_enable: true
+
+# ---- g1edu robot keys (see mcwamp_g1edu_soccer_k01_env.yaml) ----
+percep_fov_body: torso_link  # G1 has no head joint; torso_link as head proxy. G1-TODO: open decision "Cabeca/FOV" (perception is off: layout only)
+kick_contact_min_height: 0.64  # T1 0.58 = 0.84 x root 0.69; G1 0.84 x 0.76. G1-TODO: hypothesis (plan Fase 3); measure root z at G1 kick frames
+# up3g target was 8 T1 arm values (reward_arm_pose_w -2.0 kept); G1: 14 arm DOF in arm_dof_bodies order, set to the
+# init pose. G1-TODO: G1 arm target (median of the G1 dataset) or weight 0 before a run.
+arm_pose_target: [0.2, 0.2, 0.0, 0.6, 0.0, 0.0, 0.0, 0.2, -0.2, 0.0, 0.6, 0.0, 0.0, 0.0]
+dr_torso_body: torso_link
+recon_base_height: 0.76   # recon base-height target centre = init_pose root z (T1 code default 0.67). G1-TODO: mean standing root z of the G1 dataset
+
+# ---- g1edu: body-name keys declared explicitly (code defaults are T1 names; build_dof_group_ids asserts on unknown bodies) ----
+# no head DOF on the G1 (head is fixed): empty group -> head action-rate and head_dof_speed are 0
+head_dof_bodies: []
+leg_dof_bodies: [left_hip_pitch_link, left_hip_roll_link, left_hip_yaw_link, left_knee_link, left_ankle_pitch_link,
+  left_ankle_roll_link, right_hip_pitch_link, right_hip_roll_link, right_hip_yaw_link, right_knee_link,
+  right_ankle_pitch_link, right_ankle_roll_link]
+knee_dof_bodies: [left_knee_link, right_knee_link]
+# all 14 arm DOF (T1 k93r used all 8 T1 arm DOF); order must match arm_pose_target above
+arm_dof_bodies: [left_shoulder_pitch_link, left_shoulder_roll_link, left_shoulder_yaw_link, left_elbow_link,
+  left_wrist_roll_link, left_wrist_pitch_link, left_wrist_yaw_link, right_shoulder_pitch_link, right_shoulder_roll_link,
+  right_shoulder_yaw_link, right_elbow_link, right_wrist_roll_link, right_wrist_pitch_link, right_wrist_yaw_link]
+arm_vel_dof_bodies: [left_shoulder_pitch_link, left_shoulder_roll_link, left_shoulder_yaw_link, left_elbow_link,
+  left_wrist_roll_link, left_wrist_pitch_link, left_wrist_yaw_link, right_shoulder_pitch_link, right_shoulder_roll_link,
+  right_shoulder_yaw_link, right_elbow_link, right_wrist_roll_link, right_wrist_pitch_link, right_wrist_yaw_link]
+dr_foot_bodies: [left_ankle_roll_link, right_ankle_roll_link]
+disc_foot_bodies: [left_ankle_roll_link, right_ankle_roll_link]
+collision_exempt_bodies: [left_ankle_roll_link, right_ankle_roll_link]
+# foot collision box in the *_ankle_roll_link frame, copied from data/assets/g1edu/g1.xml = envelope of the official foot capsules (centre (0.039, 0, -0.015),
+# half (0.103, 0.0365, 0.02)); inert in k01 (gait / medial / pitch terms are off) but replaces the T1 box defaults.
+foot_box_half: [0.103, 0.0365, 0.02]
+foot_box_pos: [0.039, 0.0, -0.015]
+kick_foot_box_center: [0.039, 0.0, -0.015]
+kick_foot_box_half: [0.103, 0.0365, 0.02]
+getup:
+  prob: 1.0
+  stand_upz: 0.98
+  w_action_rate: -1.0
+  w_smoothness: -0.1
+  w_dof_vel_limits: -3.0
+  w_torque_limits: -0.1
+  w_hip_roll: -50.0
+  w_free_vel: -2.0
+  w_free_dev: -10.0
+  w_dof_speed: -2.0
+  w_act_dev: -5.0
+  free_clamp: 0.10
+  # G1 (getup_util defaults are T1): names, heights and velocity limits
+  target_h: 0.76            # T1 0.68; G1 init_pose root z. G1-TODO: confirm with the G1 standing root height in sim
+  stand_h: 0.66             # target_h - 0.1 (HiFAR, T1 0.58)
+  head_body: torso_link     # no articulated head (head_link is a massless body on the waist)
+  feet_bodies: [left_ankle_roll_link, right_ankle_roll_link]
+  hip_roll_match: [hip_roll]                      # left/right_hip_roll_joint
+  leg_match: [hip, knee, ankle]                   # the 12 leg joints, nothing else
+  free_match: [shoulder, elbow, wrist, waist]     # 17 joints: 3 waist + 14 arm (T1: aahead, shoulder, elbow, waist)
+  dof_vel_lim_contract: contracts/unitree_g1_29dof_v1.json

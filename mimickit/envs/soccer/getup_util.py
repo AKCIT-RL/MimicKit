@@ -14,7 +14,9 @@ Every weight is per second (Isaac Lab / legged_gym convention): the per-step rew
 weight * term * dt. The actor observation is NOT changed: the student sees the same vector
 and infers "fallen" from the projected gravity already in its frame.
 """
+import json
 import math
+import os
 import re
 
 import torch
@@ -100,7 +102,39 @@ _DEFAULTS = {
     "route_leg_dev": 0.3,
     "route_hold_s": 0.5,
     "fall_continue": False,             # body contact ends no episode (natural falls get recovered), ball events still do
+    # robot-specific names (defaults = T1; the G1 env sets its own). Joint groups are SUBSTRING matches on the sim joint
+    # names; bodies are exact body names.
+    "head_body": "aahead_pitch_link",   # head height terms (upright x head height); G1 has no head: torso_link
+    "feet_bodies": ["left_ankle_roll_link", "right_ankle_roll_link"],
+    "hip_roll_match": ["hip_roll"],
+    "free_match": ["aahead", "shoulder", "elbow", "waist"],   # free joints (w_free_*, free_clamp); G1 adds "wrist"
+    "leg_match": ["hip", "knee", "ankle"],                    # route leg deviation
+    # optional contract json (velocity_limits_rad_s in joint_order, matched by joint name) that replaces dof_vel_lim;
+    # relative paths are tried from the cwd, then from the repo root. None = dof_vel_lim (T1 URDF regexes) as before
+    "dof_vel_lim_contract": None,
 }
+
+_REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", ".."))
+
+
+def _match_ids(names, keys):
+    """Indices of the names that contain any of the substrings in keys."""
+    if isinstance(keys, str):  # a bare yaml string would otherwise match per character
+        keys = [keys]
+    return [i for i, nm in enumerate(names) if any(k in nm for k in keys)]
+
+
+def contract_vel_limits(path, dof_names):
+    """Per-DOF velocity limits (rad/s) from a robot contract json, matched on the joint names."""
+    cands = [path] if os.path.isabs(path) else [path, os.path.join(_REPO_ROOT, path)]
+    found = [c for c in cands if os.path.isfile(c)]
+    assert found, "getup: dof_vel_lim_contract {} not found (tried {})".format(path, cands)
+    with open(found[0]) as f:
+        contract = json.load(f)
+    lim = dict(zip(contract["joint_order"], contract["velocity_limits_rad_s"]))
+    missing = [nm for nm in dof_names if nm not in lim]
+    assert not missing, "getup: joints {} not in contract {}".format(missing, found[0])
+    return [float(lim[nm]) for nm in dof_names]
 
 
 class GetupMode:
@@ -140,9 +174,10 @@ class GetupMode:
         self.soft_lo = mid - half
         self.soft_hi = mid + half
 
-        self.head_id = int(env._build_body_ids_tensor(["aahead_pitch_link"])[0].item())
-        self.feet_ids = env._build_body_ids_tensor(["left_ankle_roll_link", "right_ankle_roll_link"])
-        hip_roll = [i for i, nm in enumerate(self._dof_names()) if "hip_roll" in nm]
+        c = self.cfg
+        self.head_id = int(env._build_body_ids_tensor([c["head_body"]])[0].item())
+        self.feet_ids = env._build_body_ids_tensor(list(c["feet_bodies"]))
+        hip_roll = _match_ids(self._dof_names(), c["hip_roll_match"])
         self.hip_roll_ids = torch.tensor(hip_roll, device=dev, dtype=torch.long)
         # torque limits: with pd_explicit PhysX reports 1e9 (env._torque_lim), the real effort limit is
         # in the engine's pd_explicit_gains {regex: [kp, kd, effort]}, matched on the joint names
@@ -158,14 +193,13 @@ class GetupMode:
                         self.kp[i], self.kd[i] = float(v[0]), float(v[1])
                         break
         assert bool((self.tau_lim < 1e6).all()), "getup: torque limits not resolved %s" % self.tau_lim.tolist()
-        free = [i for i, nm in enumerate(self._dof_names())
-                if any(k in nm for k in ("aahead", "shoulder", "elbow", "waist"))]
+        free = _match_ids(self._dof_names(), c["free_match"])
         self.free_ids = torch.tensor(free, device=dev, dtype=torch.long)
         fc = float(self.cfg.get("free_clamp", 0.0))
         self.route = bool(self.cfg.get("route", False))
         self.down = torch.zeros(n, device=dev, dtype=torch.bool)
         self.up_t = torch.zeros(n, device=dev)
-        legs = [i for i, nm in enumerate(self._dof_names()) if any(k in nm for k in ("hip", "knee", "ankle"))]
+        legs = _match_ids(self._dof_names(), c["leg_match"])
         self.leg_ids = torch.tensor(legs, device=dev, dtype=torch.long)
         self.clamp_lo = self.clamp_hi = None
         if fc > 0.0 and len(free) > 0:  # up3d: arms/head/waist targets limited to q0 +- fc (deploy applies the same clamp)
@@ -178,11 +212,15 @@ class GetupMode:
             else:
                 env._action_bound_low, env._action_bound_high = lo, hi
         self.vel_lim = torch.full_like(self.tau_lim, -1.0)
-        for i, nm in enumerate(self._dof_names()):
-            for rx, v in self.cfg["dof_vel_lim"].items():
-                if re.fullmatch(rx, nm):
-                    self.vel_lim[i] = float(v)
-                    break
+        if c["dof_vel_lim_contract"]:
+            self.vel_lim[:] = torch.tensor(contract_vel_limits(c["dof_vel_lim_contract"], self._dof_names()),
+                                           device=dev, dtype=self.vel_lim.dtype)
+        else:
+            for i, nm in enumerate(self._dof_names()):
+                for rx, v in self.cfg["dof_vel_lim"].items():
+                    if re.fullmatch(rx, nm):
+                        self.vel_lim[i] = float(v)
+                        break
         assert bool((self.vel_lim > 0).all()), "getup: velocity limits not resolved %s" % self._dof_names()
 
         # head height standing: FK of the default pose with the root at the target height

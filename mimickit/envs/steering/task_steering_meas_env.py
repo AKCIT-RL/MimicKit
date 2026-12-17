@@ -151,6 +151,9 @@ class TaskSteeringMeasEnv(task_steering_env.TaskSteeringEnv):
         self._dr_seed = env_config.get("dr_seed", None)
         self._dr_foot_bodies = list(env_config.get(
             "dr_foot_bodies", ["left_ankle_roll_link", "right_ankle_roll_link"]))
+        # body that takes the torso mass/CoM draw (critic/recon torso params follow it);
+        # absent = body 0 (root), as before. G1: torso_link (its root is the pelvis).
+        self._dr_torso_body = env_config.get("dr_torso_body", None)
         self._dr_samples = []
 
         # discriminator observation (Table 3, Disc. column). Off by default so
@@ -334,6 +337,10 @@ class TaskSteeringMeasEnv(task_steering_env.TaskSteeringEnv):
             self._dr_rng = np.random.RandomState(int(seed))
         return self._dr_rng
 
+    def _dr_torso_body_id(self):
+        # kin model body order == sim (common) body order (_validate_envs), and it exists at build time
+        return steering_dr.resolve_torso_body_id(self._kin_char_model.get_body_names(), self._dr_torso_body)
+
     def _randomize_env_props(self, env_id):
         """Per-env static randomization, applied at build time (before the sim
         is initialized, which the Isaac Gym mass/shape APIs require). The motor
@@ -344,7 +351,8 @@ class TaskSteeringMeasEnv(task_steering_env.TaskSteeringEnv):
         num_dofs = self._engine.get_obj_num_dofs(char_id)
 
         params = steering_dr.sample_env_params(self._get_dr_rng(), self._dr_ranges,
-                                               num_bodies, num_dofs)
+                                               num_bodies, num_dofs,
+                                               torso_body_id=self._dr_torso_body_id())
         self._dr_samples.append(params)
 
         self._engine.scale_obj_masses(env_id, char_id, params["mass_scales"],
@@ -416,8 +424,10 @@ class TaskSteeringMeasEnv(task_steering_env.TaskSteeringEnv):
         num_envs = self.get_num_envs()
         action_dim = self._action_space.shape[0]
 
-        self._prev_action = torch.zeros([num_envs, action_dim], device=self._device,
-                                        dtype=torch.float)
+        # "no previous action" = the action centre (0 on the T1, init_pose on the G1 EDU):
+        # the action is an absolute joint target, so 0 would be a straight-leg pose there
+        self._prev_action = self.get_action_center().to(torch.float).unsqueeze(0).repeat(num_envs, 1)
+        assert self._prev_action.shape == (num_envs, action_dim)
         if (self._floor_offsets is not None):
             self._floor_offsets_t = torch.as_tensor(self._floor_offsets, device=self._device,
                                                     dtype=torch.float)
@@ -644,7 +654,7 @@ class TaskSteeringMeasEnv(task_steering_env.TaskSteeringEnv):
         that the acceleration needs.
         """
         # the first step of an episode has no predecessor: _prev_action was
-        # zeroed on reset and our action is an ABSOLUTE joint target, so the
+        # reset to the action centre and our action is an ABSOLUTE joint target, so the
         # "rate" would be ||a_1||^2 of a whole pose. Left in, it scales with
         # 1/episode_length and would make the term move when episode_length
         # changes and nothing else does.
@@ -1086,10 +1096,10 @@ class TaskSteeringMeasEnv(task_steering_env.TaskSteeringEnv):
         super()._reset_envs(env_ids)
 
         if (len(env_ids) > 0):
-            # order matters: zero the previous action BEFORE filling the
-            # history, otherwise every episode starts with H frames carrying
-            # the last action of the previous one
-            self._prev_action[env_ids] = 0.0
+            # order matters: reset the previous action (to the action centre,
+            # 0 on the T1) BEFORE filling the history, otherwise every episode
+            # starts with H frames carrying the last action of the previous one
+            self._prev_action[env_ids] = self.get_action_center()
             if (self._gait_clock):
                 # Booster Gym never resets the phase; a random start does the
                 # same job here without all envs stepping in lockstep

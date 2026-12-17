@@ -73,6 +73,22 @@ def load_ranges(env_config):
     return ranges
 
 
+def resolve_torso_body_id(body_names, torso_body=None):
+    """Body index that receives the torso mass/CoM draw (and so the critic/recon torso params).
+
+    torso_body None (config key dr_torso_body absent) keeps the historical body 0, the root:
+    the T1 trunk. On the G1 the root is the pelvis, so its env names torso_link explicitly.
+    An unknown name raises instead of silently falling back to the root.
+    """
+    if (torso_body is None):
+        return 0
+    names = list(body_names)
+    if (torso_body not in names):
+        raise KeyError("dr_torso_body '{}' is not a body of the character; bodies: {}".format(
+            torso_body, names))
+    return names.index(torso_body)
+
+
 def sample_env_params(rng, ranges, num_bodies, num_dofs, torso_body_id=0):
     """Draw one environment's physical parameters.
 

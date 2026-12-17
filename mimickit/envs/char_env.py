@@ -19,6 +19,13 @@ class CharEnv(sim_env.SimEnv):
         self._global_obs = env_config["global_obs"]
         self._root_height_obs = env_config.get("root_height_obs", True)
         self._zero_center_action = env_config.get("zero_center_action", False)
+        # centre of the pos/pd_explicit action bounds (and so of the action normalizer mean):
+        # absent / "zero" / "mid" keep the legacy rule (0 if zero_center_action, else the
+        # limit midpoint); "init_pose" centres each hinge DOF on its init_pose value. The
+        # action stays an ABSOLUTE joint target in every case: only bounds/normalizer move.
+        self._action_center = env_config.get("action_center", None)
+        assert self._action_center in (None, "zero", "mid", "init_pose"), \
+            "action_center must be absent, 'zero', 'mid' or 'init_pose', got {}".format(self._action_center)
         
         super().__init__(env_config=env_config, engine_config=engine_config,
                          num_envs=num_envs, device=device, visualize=visualize, 
@@ -114,13 +121,26 @@ class CharEnv(sim_env.SimEnv):
         
         self._action_bound_low = torch.tensor(self._action_space.low, device=self._device)
         self._action_bound_high = torch.tensor(self._action_space.high, device=self._device)
+        # per-DOF centre of the action (see get_action_center)
+        self._action_center_t = torch.tensor(self._action_center_np, device=self._device)
         
         key_bodies = env_config.get("key_bodies", [])
         self._key_body_ids = self._build_body_ids_tensor(key_bodies)
         return
     
+    def get_action_center(self):
+        """Per-DOF centre of the action space, [action_dim] on the device: the curr_mid
+        of _build_action_bounds_pos for each pos/pd_explicit hinge (0 with
+        zero_center_action, limit midpoint for the legacy rule, init_pose value with
+        action_center: init_pose), 0 for spherical joints and for the other control
+        modes (their bounds are symmetric about 0). It is the action normalizer's mean
+        and the "no previous action" value of prev_action (0 on the T1)."""
+        return self._action_center_t
+
     def _build_action_space(self):
         control_mode = self._engine.get_control_mode()
+        # zeros unless _build_action_bounds_pos fills the hinge centres
+        self._action_center_np = None
 
         if (control_mode == engine.ControlMode.none):
             low, high = self._build_action_bounds_none()
@@ -141,6 +161,9 @@ class CharEnv(sim_env.SimEnv):
 
         else:
             assert(False), "Unsupported control mode: {}".format(control_mode)
+
+        if (self._action_center_np is None):
+            self._action_center_np = np.zeros(low.shape, dtype=np.float32)
         
         # check to make sure that pd_explicit is only used for 1D joints
         if (control_mode == engine.ControlMode.pd_explicit):
@@ -163,6 +186,12 @@ class CharEnv(sim_env.SimEnv):
     def _build_action_bounds_pos(self, dof_low, dof_high):
         low = np.zeros(dof_high.shape, dtype=np.float32)
         high = np.zeros(dof_high.shape, dtype=np.float32)
+        center = np.zeros(dof_high.shape, dtype=np.float32)
+
+        if (self._action_center == "init_pose"):
+            init_dof = self._init_dof_pos.detach().cpu().numpy().astype(np.float32)
+            assert init_dof.shape == dof_high.shape, \
+                "action_center init_pose: init_pose has {} DOFs, the sim {}".format(init_dof.shape, dof_high.shape)
 
         num_joints = self._kin_char_model.get_num_joints()
         for j in range(1, num_joints):
@@ -186,7 +215,12 @@ class CharEnv(sim_env.SimEnv):
                     j_low = curr_joint.get_joint_dof(dof_low)
                     j_high = curr_joint.get_joint_dof(dof_high)
 
-                    if (self._zero_center_action):
+                    if (self._action_center == "init_pose"):
+                        # 1-DOF hinge: centre = its init_pose value (_parse_init_pose ran in
+                        # _build_envs, before _build_action_space). Spherical joints above keep
+                        # their 0-centred expmap bounds.
+                        curr_mid = curr_joint.get_joint_dof(init_dof).astype(j_high.dtype)
+                    elif (self._zero_center_action):
                         curr_mid = np.zeros_like(j_high)
                     else:
                         curr_mid = 0.5 * (j_high + j_low)
@@ -198,10 +232,13 @@ class CharEnv(sim_env.SimEnv):
 
                     curr_low = curr_mid - curr_scale
                     curr_high = curr_mid + curr_scale
+                    curr_joint.set_joint_dof(curr_mid, center)
 
                 curr_joint.set_joint_dof(curr_low, low)
                 curr_joint.set_joint_dof(curr_high, high)
 
+        # centre per DOF (hinges: curr_mid; spherical: 0), read by get_action_center
+        self._action_center_np = center
         return low, high
 
     def _build_action_bounds_vel(self):

@@ -1,0 +1,100 @@
+# g1edu soccer dataset (Unitree G1 EDU 29 DOF, no Dex3). Same 40 clips and the SAME weights as
+# dataset_t1_accad_walk_omni_kick_run_collider_med.yaml (T1 k74..k93r / nav / distillation), one folder data/motions/g1edu_soccer/.
+# The pkl files do NOT exist yet: retarget is external (ADAPTAR-PARA-G1.md, Fase 2 and "Clipes do treino T1").
+# Format expected: MimicKit motion pkl, root pos 3 + root expmap 3 + 29 DOF in the order of the official mjcf/g1.xml
+# (= main.urdf revolute order), clamped on the G1 foot collider box (collider_clamp_motions.py with the G1 box).
+#
+# Origin of each group:
+#  - walk (18, Male2_B*): ACCAD BVH (Drive, not in the repo) -> GMR G1 profile. T1 used ZIP-A t1_accad_kick_collider_med;
+#    Male2_B3_Walk used only one cycle (123 of 531 frames) in the T1 dataset: apply the same cut.
+#  - kicks (14, kick01..kick14): Ze's videos tsinghua_policy/Dataset/Chute_Ze/videos_raw/ (14 mp4, 2026-09-03, kick N =
+#    N-th video by time) -> GENMO -> GMR G1 (smplx_to_g1) -> the SAME frame cut as the T1 clip (table "Chutes" in the plan).
+#    Names MUST keep starting with "kick": task_soccer_env.py:1049 detects kick clips by
+#    `"t1_kick" in path or basename.startswith("kick")` (OR: the basename rule alone is enough) for motion_kick_weight_early.
+#  - run (8): ACCAD BVH Male2_C* (Drive) -> GMR G1. The T1 names were t1_walk_to_run / t1_run_turn_*; renamed without the robot
+#    prefix (ACCAD name in the comment of each entry; ACCAD has two C16 files, Male2_C16_RunTurnRight135 and Male2_C16_RunTurnAround: both are right).
+#
+# OPEN QUESTION (not decided, kept as T1 for parity): kick weights = frames/60 although clips are 30 fps (so they weigh half their
+# duration, the possible "factor 2" bug), while walk weights look like seconds. Walk 92.9 : kick 31.0 : run 24 (63% / 21% / 16%).
+# Fix it (x2) or keep: user decision, ideally decided before the G1 k01 run.
+motions:
+- file: data/motions/g1edu_soccer/Male2_B1_StandToWalk.pkl
+  weight: 3.62
+- file: data/motions/g1edu_soccer/Male2_B2_WalkToStand.pkl
+  weight: 3.63
+- file: data/motions/g1edu_soccer/Male2_B3_Walk.pkl
+  weight: 4.42
+- file: data/motions/g1edu_soccer/Male2_B4_StandToWalkBackwards.pkl
+  weight: 4.6
+- file: data/motions/g1edu_soccer/Male2_B5_WalkBackwards.pkl
+  weight: 6.3
+- file: data/motions/g1edu_soccer/Male2_B6_WalkBackwardsToStand.pkl
+  weight: 6.23
+- file: data/motions/g1edu_soccer/Male2_B7_WalkBackwardsTurnForward.pkl
+  weight: 6.07
+- file: data/motions/g1edu_soccer/Male2_B8_WalkBackwardsStopForward.pkl
+  weight: 6.4
+- file: data/motions/g1edu_soccer/Male2_B9_WalkTurnLeft90.pkl
+  weight: 5.03
+- file: data/motions/g1edu_soccer/Male2_B10_WalkTurnLeft45.pkl
+  weight: 4.93
+- file: data/motions/g1edu_soccer/Male2_B11_WalkTurnLeft135.pkl
+  weight: 5.53
+- file: data/motions/g1edu_soccer/Male2_B12_WalkTurnRight90.pkl
+  weight: 5.37
+- file: data/motions/g1edu_soccer/Male2_B13_WalkTurnRight135.pkl
+  weight: 6.33
+- file: data/motions/g1edu_soccer/Male2_B14_WalkTurnRight45.pkl
+  weight: 4.93
+- file: data/motions/g1edu_soccer/Male2_B15_WalkTurnAround.pkl
+  weight: 6.87
+- file: data/motions/g1edu_soccer/Male2_B16_WalkTurnChange.pkl
+  weight: 7.17
+- file: data/motions/g1edu_soccer/Male2_B22_SideStepLeft.pkl
+  weight: 2.47
+- file: data/motions/g1edu_soccer/Male2_B23_SideStepRight.pkl
+  weight: 3.0
+- file: data/motions/g1edu_soccer/kick01_toque_curto_parado.pkl
+  weight: 2.35
+- file: data/motions/g1edu_soccer/kick02_toque_curto_lateral.pkl
+  weight: 1.89
+- file: data/motions/g1edu_soccer/kick03_toque_suave_giro.pkl
+  weight: 2.43
+- file: data/motions/g1edu_soccer/kick04_chute_lateral_dir.pkl
+  weight: 2.14
+- file: data/motions/g1edu_soccer/kick05_passe_frontal_longo.pkl
+  weight: 2.36
+- file: data/motions/g1edu_soccer/kick06_toque_conducao.pkl
+  weight: 1.73
+- file: data/motions/g1edu_soccer/kick07_toque_lateral_dir_curto.pkl
+  weight: 1.91
+- file: data/motions/g1edu_soccer/kick08_passe_lateral_esq.pkl
+  weight: 2.95
+- file: data/motions/g1edu_soccer/kick09_passada_e_passe.pkl
+  weight: 2.63
+- file: data/motions/g1edu_soccer/kick10_toque_lateral_rapido.pkl
+  weight: 2.03
+- file: data/motions/g1edu_soccer/kick11_passada_e_toque_andando.pkl
+  weight: 2.09
+- file: data/motions/g1edu_soccer/kick12_chute_forte_frontal_dir.pkl
+  weight: 2.26
+- file: data/motions/g1edu_soccer/kick13_toque_pe_interno_curto.pkl
+  weight: 1.71
+- file: data/motions/g1edu_soccer/kick14_passe_frontal_impulso.pkl
+  weight: 2.48
+- file: data/motions/g1edu_soccer/walk_to_run.pkl  # ACCAD Male2_C5_WalkToRun; T1: t1_walk_to_run
+  weight: 3.0
+- file: data/motions/g1edu_soccer/run_turn_left45.pkl  # ACCAD Male2_C12_RunTurnLeft45; T1: t1_run_turn_left45
+  weight: 3.0
+- file: data/motions/g1edu_soccer/run_turn_left90.pkl  # ACCAD Male2_C11_RunTurnLeft90; T1: t1_run_turn_left90
+  weight: 3.0
+- file: data/motions/g1edu_soccer/run_turn_left135.pkl  # ACCAD Male2_C13_RunTurnLeft135; T1: t1_run_turn_left135
+  weight: 3.0
+- file: data/motions/g1edu_soccer/run_turn_right45.pkl  # ACCAD Male2_C15_RunTurnRight45; T1: t1_run_turn_right45
+  weight: 3.0
+- file: data/motions/g1edu_soccer/run_turn_right90.pkl  # ACCAD Male2_C14_RunTurnRight90; T1: t1_run_turn_right90
+  weight: 3.0
+- file: data/motions/g1edu_soccer/run_turn_right135.pkl  # ACCAD Male2_C16_RunTurnRight135; T1: t1_run_turn_right135
+  weight: 3.0
+- file: data/motions/g1edu_soccer/run_turn_around.pkl  # ACCAD Male2_C16_RunTurnAround; T1: t1_run_turn_around
+  weight: 3.0

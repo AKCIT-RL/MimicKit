@@ -1,0 +1,15 @@
+# g1edu k01 = G1 EDU 29 DOF twin of k74b (args mcwamp_t1_soccer_k74b_args.txt): kick teacher from scratch, flat, 480M.
+# Needs data/assets/g1edu/g1.{xml,usd} and the data/motions/g1edu_soccer/ pkl (not yet built). Do not launch before F1-F3 gates.
+# Engine: explicit PD (pd_explicit) with the deploy-controller gains (user decision 2026-12-15); same flat scene as
+# isaac_lab_engine_flat_field.yaml (implicit). Check the 10 s stand test on this engine before the smoke.
+--num_envs 2048
+--visualize false
+
+--engine_config data/engines/isaac_lab_engine_flat_field_pdx_g1edu.yaml
+--env_config data/envs/mcwamp_g1edu_soccer_k01_env.yaml
+--agent_config data/agents/mcwamp_g1edu_soccer_agent.yaml
+
+--logger wandb
+--save_int_models true
+--max_samples 480000000
+--out_dir output/g1edu_soccer_k01/

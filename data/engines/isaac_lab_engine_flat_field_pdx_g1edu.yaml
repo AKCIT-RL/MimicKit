@@ -1,0 +1,35 @@
+# G1 EDU 29 DOF, pd_explicit with the gains of the deploy controller (motion_tracking_controller /
+# whole_body_tracking robots/g1.py: kp = armature*(2*pi*10)^2, kd = 2*2*armature*(2*pi*10), effort = URDF limit),
+# generated from contracts/unitree_g1_29dof_v1.json (simulation_pd, effort_limits_nm). Same scene as
+# isaac_lab_engine_flat_field_pdx.yaml (T1). Used by k01 (decision 2026-12-15: explicit PD is the project default;
+# check the 10 s stand test first). Wrist pitch/yaw effort 5 Nm: test in sim.
+engine_name: "isaac_lab"
+
+control_mode: "pd_explicit"
+
+pd_explicit_gains:
+  ".*_hip_pitch_joint": [40.179239, 2.55789, 88.0]
+  ".*_hip_roll_joint": [99.098428, 6.308802, 139.0]
+  ".*_hip_yaw_joint": [40.179239, 2.55789, 88.0]
+  ".*_knee_joint": [99.098428, 6.308802, 139.0]
+  ".*_ankle_pitch_joint": [28.501246, 1.814446, 50.0]
+  ".*_ankle_roll_joint": [28.501246, 1.814446, 50.0]
+  "waist_yaw_joint": [40.179239, 2.55789, 88.0]
+  "waist_roll_joint": [28.501246, 1.814446, 50.0]
+  "waist_pitch_joint": [28.501246, 1.814446, 50.0]
+  ".*_shoulder_pitch_joint": [14.250623, 0.907223, 25.0]
+  ".*_shoulder_roll_joint": [14.250623, 0.907223, 25.0]
+  ".*_shoulder_yaw_joint": [14.250623, 0.907223, 25.0]
+  ".*_elbow_joint": [14.250623, 0.907223, 25.0]
+  ".*_wrist_roll_joint": [14.250623, 0.907223, 25.0]
+  ".*_wrist_pitch_joint": [16.778327, 1.068142, 5.0]
+  ".*_wrist_yaw_joint": [16.778327, 1.068142, 5.0]
+control_freq: 30
+sim_freq: 120
+env_spacing: 0
+
+ground:
+  type: "plane"
+  static_friction: 1.0
+  dynamic_friction: 1.0
+  restitution: 0.0

@@ -1,7 +1,7 @@
 # g1edu k01 = G1 EDU 29 DOF twin of k74b (args mcwamp_t1_soccer_k74b_args.txt): kick teacher from scratch, flat, 480M.
-# Needs data/assets/g1edu/g1.{xml,usd} and the data/motions/g1edu_soccer/ pkl (not yet built). Do not launch before F1-F3 gates.
-# Engine: explicit PD (pd_explicit) with the deploy-controller gains (user decision 2026-12-15); same flat scene as
-# isaac_lab_engine_flat_field.yaml (implicit). Check the 10 s stand test on this engine before the smoke.
+# Engine: explicit PD (pd_explicit), BeyondMimic gains, policy 30 Hz over physics 240 Hz (decision 2026-12-19,
+# FISICA-E-PD-G1.md sec. 6.1). Gates passed 2026-12-19: fixed-base stand test (39758-39761), engine validation (39767).
+# Twin for the 240 x 480 throughput smoke: mcwamp_g1edu_soccer_k01_pdx480_args.txt (only the engine differs).
 --num_envs 2048
 --visualize false
 

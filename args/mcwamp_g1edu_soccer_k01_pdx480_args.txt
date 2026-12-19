@@ -1,0 +1,13 @@
+# g1edu k01 at physics 480 Hz: twin of mcwamp_g1edu_soccer_k01_args.txt for the 240 x 480 throughput smoke
+# (decision rule 2026-12-19: keep 480 if it costs <= ~1.5x the 240 smoke at the same num_envs). Only the engine differs.
+--num_envs 2048
+--visualize false
+
+--engine_config data/engines/isaac_lab_engine_flat_field_pdx480_g1edu.yaml
+--env_config data/envs/mcwamp_g1edu_soccer_k01_env.yaml
+--agent_config data/agents/mcwamp_g1edu_soccer_agent.yaml
+
+--logger wandb
+--save_int_models true
+--max_samples 480000000
+--out_dir output/g1edu_soccer_k01_pdx480/

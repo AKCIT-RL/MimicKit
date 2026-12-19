@@ -25,7 +25,10 @@ pd_explicit_gains:
   ".*_wrist_pitch_joint": [16.778327, 1.068142, 5.0]
   ".*_wrist_yaw_joint": [16.778327, 1.068142, 5.0]
 control_freq: 30
-sim_freq: 120
+# 240 (decision 2026-12-19): with the BeyondMimic gains kd*dt/I = 251*dt; at 120 Hz (2.09) the explicit PD is unstable
+# (fixed-base stand test: ankle roll 27.8 rad/s Isaac Lab / 28.2 MuJoCo); 240 (1.05) and 480 (0.52) are still
+# (<= 2e-5 rad/s). 240 vs 480 to be settled by smoke throughput. FISICA-E-PD-G1.md sec. 3.1 / 6.
+sim_freq: 240
 env_spacing: 0
 
 ground:

@@ -1,0 +1,13 @@
+# g1edu k01b = k01 with ONE change: agent action_std 0.075 (was 0.15; mcwamp_g1edu_soccer_std075_agent.yaml). Physics 240 Hz.
+# Reason: k01 smoke 2026-12-20 (39812/39813) stuck at ~25-step episodes, 99% falls (exploration noise too large in radians).
+--num_envs 2048
+--visualize false
+
+--engine_config data/engines/isaac_lab_engine_flat_field_pdx_g1edu.yaml
+--env_config data/envs/mcwamp_g1edu_soccer_k01_env.yaml
+--agent_config data/agents/mcwamp_g1edu_soccer_std075_agent.yaml
+
+--logger wandb
+--save_int_models true
+--max_samples 480000000
+--out_dir output/g1edu_soccer_k01b/

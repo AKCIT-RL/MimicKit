@@ -1,7 +1,7 @@
 # g1edu k01 = G1 EDU 29 DOF twin of k74b (args mcwamp_t1_soccer_k74b_args.txt): kick teacher from scratch, flat, 480M.
 # Engine: explicit PD (pd_explicit), BeyondMimic gains, policy 30 Hz over physics 240 Hz (decision 2026-12-19,
 # FISICA-E-PD-G1.md sec. 6.1). Gates passed 2026-12-19: fixed-base stand test (39758-39761), engine validation (39767).
-# Twin for the 240 x 480 throughput smoke: mcwamp_g1edu_soccer_k01_pdx480_args.txt (only the engine differs).
+# 240 x 480 smoke (39812/39813, ratio 1.356): 240 kept (decision 2026-12-20); the pdx480 twin stays only as a record.
 --num_envs 2048
 --visualize false
 

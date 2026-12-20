@@ -23,7 +23,9 @@ class SimEnv(base_env.BaseEnv):
 
         self._device = device
         self._episode_length = env_config["episode_length"] # episode length in seconds
-        
+        self._video_test_interval = max(1, int(env_config.get("video_test_interval", 1)))
+        self._video_test_count = 0
+
         self._engine = self._build_engine(engine_config, num_envs, device, visualize, record_video)
         self._build_envs(env_config, num_envs)
         self._engine.initialize_sim()
@@ -56,7 +58,15 @@ class SimEnv(base_env.BaseEnv):
 
         if (self._engine.enabled_record_video()):
             if (mode == base_env.EnvMode.TEST):
-                self._engine.start_video_recording()
+                # video_test_interval N (env config, default 1 = every test phase, the old behaviour): record only
+                # every N-th test phase (training runs a test phase every iters_per_output iterations). Skipped
+                # phases clear the recording, so the logger never re-uploads the previous video.
+                if (self._video_test_count % self._video_test_interval == 0):
+                    self._engine.start_video_recording()
+                else:
+                    self._engine.start_video_recording()
+                    self._engine.stop_video_recording()
+                self._video_test_count += 1
             else:
                 self._engine.stop_video_recording()
         return

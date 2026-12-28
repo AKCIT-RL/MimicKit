@@ -95,7 +95,17 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
         return
 
     def reset_to_spatial_benchmark(self, env_ids, ball_local_xy):
-        raise NotImplementedError("altura em pe unica na classe base")
+        # a classe base usa uma altura em pe unica: um grupo de envs por corpo, com a altura dele
+        orig = self._stand_start_root_z
+        body = self._env_body[env_ids]
+        try:
+            for i in torch.unique(body).tolist():
+                sel = body == i
+                self._stand_start_root_z = self._body_set["bodies"][i]["stand_height"]
+                super().reset_to_spatial_benchmark(env_ids[sel], ball_local_xy[sel])
+        finally:
+            self._stand_start_root_z = orig
+        return self._obs_buf, self._info
 
     # ----------------------------------------------------------------------- obs
 

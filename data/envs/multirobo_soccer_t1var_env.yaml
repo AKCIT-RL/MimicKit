@@ -1,0 +1,5 @@
+# Piloto da etapa 2: T1 + 63 variacoes do T1.
+base: multirobo_soccer_env.yaml
+set:
+  body_set: data/assets/multirobo/sets/t1_train.json
+  desc_norm_set: data/assets/multirobo/sets/t1_train.json

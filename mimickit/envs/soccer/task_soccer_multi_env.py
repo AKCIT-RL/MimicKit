@@ -1,0 +1,161 @@
+"""TaskSoccerEnv com um corpo diferente por env (docs/multirobo/00-plano-validacao.md, etapa 2).
+
+Mesmos termos e pesos da classe base. O que depende do corpo (comum em envs/multi_body.py) e, aqui:
+
+  contato do chute   distancia centro do pe - bola: a da config + (ponta do pe do corpo - ponta do pe da
+                     referencia); a bola e o campo tem o mesmo tamanho para todos
+  altura minima      kick_contact_min_height x altura em pe do corpo / altura em pe da referencia
+  face do pe         caixa de colisao do pe do corpo (bico, abertura, lado de dentro)
+  pes proximos       distancia entre os pes / s
+  juntas e torque    limites do corpo
+  reconstrucao       altura da raiz normalizada pela altura em pe
+
+Com o corpo de referencia tudo volta aos valores da classe base (tests/unit/test_multi_soccer.py).
+"""
+
+import numpy as np
+import torch
+
+import envs.base_env as base_env
+import envs.multi_body as multi_body
+import envs.soccer.soccer_util as soccer_util
+import envs.soccer.task_soccer_env as task_soccer_env
+
+RECON_HEIGHT_DIM = 7            # [bola 4 | velocidade da base 3 | altura | ...], ver _compute_recon_tar
+STAND_Z_MARK = -1000.0
+
+
+class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEnv):
+
+    def __init__(self, env_config, engine_config, num_envs, device, visualize, record_video=False):
+        self._init_bodies(env_config, num_envs, device)
+        # por corpo, desde o ultimo log: episodios, quedas, episodios com chute, gols, juntas no limite de
+        # torque, passos
+        self._mb_stats = torch.zeros([len(self._body_set["bodies"]), 6], device=device, dtype=torch.float)
+        super().__init__(env_config=env_config, engine_config=engine_config, num_envs=num_envs,
+                         device=device, visualize=visualize, record_video=record_video)
+        assert self._measurable_obs, "a descricao do corpo entra na obs mensuravel"
+        assert self._getup is None and not self._gait_terms_on and not self._kick_pow_enable, \
+            "getup, termos de marcha e chute de potencia nao suportam varios corpos"
+        assert self._cow_prob == 0.0 and self._cow2_stage == 0, "cow nao suporta varios corpos"
+        return
+
+    # ---------------------------------------------------------------- construcao
+
+    def _build_env(self, env_id, config):
+        body = self._body_set["bodies"][self._body_ids_np[env_id]]
+        orig = self._init_root_pos
+        self._init_root_pos = orig.clone()
+        self._init_root_pos[2] = body["stand_height"]
+        try:
+            super()._build_env(env_id, dict(config, char_file=body["char_file"]))
+        finally:
+            self._init_root_pos = orig
+        return
+
+    def _build_sim_tensors(self, config):
+        super()._build_sim_tensors(config)
+        self._dof_limits_low, self._dof_limits_high = self._read_body_limits()
+        self._torque_lim = self._mb_torque_lim.clamp_min(1e-3)
+        self._set_body_kick_geometry()
+        return
+
+    def _set_body_kick_geometry(self):
+        """Medidas do chute por env, a partir dos valores da config (que valem no corpo de referencia)."""
+        bodies, ref = self._body_set["bodies"], self._ref_body
+        toe = lambda b: b["foot_pos"][0] + b["foot_half"][0]
+        self._mb_stand_z = self._mb_pick([b["stand_height"] for b in bodies])
+        self._mb_stand_ratio = self._mb_stand_z / ref["stand_height"]
+        self._kick_contact_dist = self._kick_contact_dist + self._mb_pick([toe(b) - toe(ref) for b in bodies])
+        self._kick_contact_min_height = self._kick_contact_min_height * self._mb_stand_ratio
+        self._foot_out_sign = torch.tensor([1.0 if "left" in b else -1.0 for b in self._kick_feet_bodies],
+                                           device=self._device)
+        self._foot_box_c = self._mb_pick([b["foot_pos"] for b in bodies])
+        self._foot_box_h = self._mb_pick([b["foot_half"] for b in bodies])
+        return
+
+    # --------------------------------------------------------------------- reset
+
+    def _reset_char_placement(self, env_ids):
+        # a classe base usa uma altura em pe unica: marca os envs que ela pos em pe e troca pela do corpo
+        orig = self._stand_start_root_z
+        self._stand_start_root_z = STAND_Z_MARK
+        try:
+            super()._reset_char_placement(env_ids)
+        finally:
+            self._stand_start_root_z = orig
+        char_id = self._get_char_id()
+        pos = self._engine.get_root_pos(char_id)[env_ids].clone()
+        stand = pos[:, 2] < 0.5 * STAND_Z_MARK
+        sid = env_ids[stand]
+        if (len(sid) > 0):
+            pos = pos[stand]
+            pos[:, 2] = self._mb_stand_z[sid] + self._ground_z(sid)
+            self._engine.set_root_pos(sid, char_id, pos)
+        return
+
+    def reset_to_spatial_benchmark(self, env_ids, ball_local_xy):
+        raise NotImplementedError("altura em pe unica na classe base")
+
+    # ----------------------------------------------------------------------- obs
+
+    def get_mirror_task_key(self):
+        return "TaskSoccerEnv"
+
+    def _compute_recon_tar(self):
+        tar = super()._compute_recon_tar()
+        if (self._recon_paper_targets):
+            z = self._engine.get_root_pos(self._get_char_id())[:, 2] - self._ground_z(None)
+            tar[:, RECON_HEIGHT_DIM] = (z / self._mb_stand_ratio - 0.67) / 0.1
+        return tar
+
+    # ---------------------------------------------------------------- recompensa
+
+    def _cache_aux_reward(self, ball_pos):
+        super()._cache_aux_reward(ball_pos)
+        feet = self._engine.get_body_pos(self._get_char_id())[:, self._foot_body_ids]
+        s = self._mb_scale.unsqueeze(-1)
+        prox = lambda left, right: soccer_util.compute_foot_proximity_penalty(left, right, self._foot_min_dist)
+        fix = self._reward_foot_proximity_w * (
+            prox(feet[:, 0] / s, feet[:, 1] / s) - prox(feet[:, 0], feet[:, 1]))
+        self._aux_reward_buf += fix
+        self._diag.add_mean("reward_foot_proximity", fix)       # soma ao valor da classe base
+        return
+
+    # ------------------------------------------------------------------ por corpo
+
+    def _update_done(self):
+        # os contadores do episodio sao zerados pela classe base quando ele termina
+        kicked = torch.logical_and(self._ep_min_foot_dist < self._kick_contact_dist, self._ep_peak_ball_speed > 1.0)
+        super()._update_done()
+        done = self._done_buf
+        ended = done != base_env.DoneFlags.NULL.value
+        fell = (done == base_env.DoneFlags.FAIL.value) & ~self._ball_oob_buf
+        sat = (torch.abs(self._engine.get_dof_forces(self._get_char_id())) >= 0.99 * self._torque_lim)
+        row = torch.stack([ended.float(), fell.float(), (ended & kicked).float(), self._goal_scored_buf.float(),
+                           sat.float().mean(dim=-1), torch.ones_like(self._time_buf)], dim=-1)
+        self._mb_stats.index_add_(0, self._env_body, row)
+        return
+
+    def pop_body_stats(self):
+        """{corpo: (episodios, quedas/episodio, chutes/episodio, gols/episodio, fracao das juntas no limite de
+        torque)} desde a ultima chamada."""
+        st = self._mb_stats.cpu().numpy().astype(np.float64)
+        self._mb_stats.zero_()
+        ep = np.maximum(st[:, 0], 1.0)
+        return {b["name"]: (r[0], r[1] / e, r[2] / e, r[3] / e, r[4] / max(r[5], 1.0))
+                for b, r, e in zip(self._body_set["bodies"], st, ep)}
+
+    def record_diagnostics(self):
+        diags = super().record_diagnostics()
+        stats = self.pop_body_stats()
+        keys = ("fall_", "kicked_", "goal_", "tsat_")
+        generated = [b["name"] for b in self._body_set["bodies"] if b["params"] is not None]
+        for name, row in stats.items():
+            if (name not in generated):
+                diags.update({k + name: v for k, v in zip(keys, row[1:])})
+        if (generated):
+            rows = np.array([stats[n][1:] for n in generated])
+            diags.update({k + "gen": v for k, v in zip(keys, rows.mean(axis=0))})
+            diags["fall_gen_worst"], diags["kicked_gen_worst"] = rows[:, 0].max(), rows[:, 1].min()
+        return diags

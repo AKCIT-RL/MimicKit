@@ -1,0 +1,5 @@
+# Piloto da etapa 2: so o T1. A descricao do corpo fica sempre a do T1, tambem no teste em outro robo.
+base: multirobo_soccer_t1var_env.yaml
+set:
+  body_set: data/assets/multirobo/sets/t1_only.json
+  desc_body: t1

@@ -1,0 +1,10 @@
+--num_envs 2048
+--visualize false
+
+--engine_config data/engines/isaac_lab_engine_flat_field_sim240.yaml
+--env_config data/envs/multirobo_soccer_t1var_env.yaml
+--agent_config data/agents/mcwamp_t1_soccer_enc_k74b_agent.yaml
+
+--logger txt
+--save_int_models true
+--max_samples 480000000

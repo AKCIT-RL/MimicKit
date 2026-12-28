@@ -1,0 +1,16 @@
+# Chutar com varios corpos (docs/multirobo, etapas 2 e 3): a receita k74 do T1 no esqueleto canonico de 21
+# juntas. Termos, pesos e curriculo iguais aos da base; muda so o que depende do corpo.
+base: mcwamp_t1_soccer_enc_k74_env.yaml
+set:
+  env_name: task_soccer_multi
+  char_file: data/assets/multirobo/t1/t1.xml            # corpo de referencia (movimentos e escala da acao)
+  body_set: data/assets/multirobo/sets/mix_train.json
+  desc_norm_set: data/assets/multirobo/sets/mix_train.json
+  motion_file: data/datasets/dataset_multirobo_t1_kick.yaml
+  init_pose: [0, 0, 0.68, 0, 0, 0,
+              0.1, 0.15, 0, -0.4, 0.1, -0.15, 0, -0.4, 0,
+              -0.2, 0, 0, 0.4, -0.2, 0, -0.2, 0, 0, 0.4, -0.2, 0]
+  key_bodies: [left_ankle_roll_link, right_ankle_roll_link, left_elbow_yaw_link, right_elbow_yaw_link]
+  head_dof_bodies: []                                   # sem cabeca no esqueleto comum
+  percep_fov_body: ""                                   # campo de visao pelo rumo da raiz (desligado no k74)
+  arm_pose_target: [0.05, 0.3208, 0.08, -0.3008]        # mesma pose da base, em angulos canonicos (peso 0)

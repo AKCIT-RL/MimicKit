@@ -1,0 +1,8 @@
+# Linha multi-robo: fisica a 240 Hz. A 120 Hz o PhysX perde torque efetivo no tornozelo em proporcao ao passo
+# (T1 27%, T2 15%) e G1/R1 caem no teste em pe; a 240 Hz os 4 ficam (docs/multirobo, etapa 0).
+engine_name: "isaac_lab"
+
+control_mode: "pos"
+control_freq: 30
+sim_freq: 240
+env_spacing: 5

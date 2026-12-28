@@ -1,7 +1,7 @@
---num_envs 2048
+--num_envs 3072
 --visualize false
 
---engine_config data/engines/isaac_lab_engine.yaml
+--engine_config data/engines/isaac_lab_engine_sim240.yaml
 --env_config data/envs/multirobo_walk_env.yaml
 --agent_config data/agents/mcwamp_t1_steering_meas_mirror_recnorm_agent.yaml
 

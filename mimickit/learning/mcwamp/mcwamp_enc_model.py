@@ -25,6 +25,8 @@ class MCWAMPEncModel(mcwamp_model.MCWAMPModel):
     def __init__(self, config, env):
         self._frame_dim = int(env.get_measurable_frame_dim())
         self._hist_steps = int(env.get_measurable_hist_steps())
+        # body description appended after the history (multi-body env); 0 = no suffix
+        self._static_dim = int(env.get_static_obs_dim()) if hasattr(env, "get_static_obs_dim") else 0
         self._latent_dim = int(config.get("enc_latent_dim", 64))
         self._recon_dim = int(env.get_recon_tar_size())
         self._mode_heads = bool(config.get("mode_heads", False))
@@ -49,7 +51,7 @@ class MCWAMPEncModel(mcwamp_model.MCWAMPModel):
         torch.nn.init.zeros_(self._dec_out.bias)
 
         net_name = config["actor_net"]
-        actor_spec = types.SimpleNamespace(shape=(self._frame_dim + self._latent_dim,))
+        actor_spec = types.SimpleNamespace(shape=(self._frame_dim + self._latent_dim + self._static_dim,))
         self._actor_layers, _ = net_builder.build_net(net_name, {"obs": actor_spec},
                                                       activation=self._activation)
         self._action_dist = self._build_action_distribution(config, env, self._actor_layers)
@@ -89,7 +91,7 @@ class MCWAMPEncModel(mcwamp_model.MCWAMPModel):
 
     def _split_obs(self, obs):
         frame = obs[..., :self._frame_dim]
-        hist = obs[..., self._frame_dim:]
+        hist = obs[..., self._frame_dim:(1 + self._hist_steps) * self._frame_dim]
         return frame, hist
 
     def eval_latent(self, obs):
@@ -100,6 +102,8 @@ class MCWAMPEncModel(mcwamp_model.MCWAMPModel):
         frame, _ = self._split_obs(obs)
         z = self.eval_latent(obs)
         x = torch.cat([frame, z], dim=-1)
+        if self._static_dim > 0:
+            x = torch.cat([x, obs[..., -self._static_dim:]], dim=-1)
         dist = self._action_dist(self._actor_layers(x))
         if not self._mode_heads:
             return dist

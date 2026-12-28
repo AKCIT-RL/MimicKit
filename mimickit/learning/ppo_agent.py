@@ -179,7 +179,8 @@ class PPOAgent(base_agent.BaseAgent):
                 task_key=task_key,
                 char_model=char_model,
                 num_frames=1 + env.get_measurable_hist_steps(),
-                obs_size=obs_size)
+                obs_size=obs_size,
+                static_dims=env.get_static_obs_dim() if hasattr(env, "get_static_obs_dim") else 0)
         else:
             obs_perm, obs_signs = mirror_util.build_obs_mirror(
                 task_key=type(env).__name__,

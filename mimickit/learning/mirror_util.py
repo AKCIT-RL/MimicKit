@@ -273,10 +273,11 @@ def build_measurable_frame_mirror(task_key, char_model):
     return perm, signs
 
 
-def build_measurable_obs_mirror(task_key, char_model, num_frames, obs_size):
+def build_measurable_obs_mirror(task_key, char_model, num_frames, obs_size, static_dims=0):
     """Full mirror for the measurable obs: the frame map tiled over
     [current frame | history]. Latents never appear here: the encoder input
-    is mirrored, not its output."""
+    is mirrored, not its output. static_dims: side-blind suffix (the body
+    description), mapped to itself."""
     frame_perm, frame_signs = build_measurable_frame_mirror(task_key, char_model)
     frame_dim = len(frame_perm)
 
@@ -285,6 +286,8 @@ def build_measurable_obs_mirror(task_key, char_model, num_frames, obs_size):
         base = f * frame_dim
         perm.extend([base + p for p in frame_perm])
         signs.extend(frame_signs)
+    perm.extend(range(len(perm), len(perm) + static_dims))
+    signs.extend([1.0] * static_dims)
 
     if (len(perm) != obs_size):
         raise ValueError(

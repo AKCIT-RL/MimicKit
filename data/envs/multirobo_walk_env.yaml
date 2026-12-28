@@ -1,0 +1,15 @@
+# Andar com varios corpos (docs/multirobo, etapa 1): a receita de caminhada do T1 no esqueleto
+# canonico de 21 juntas. Pesos e termos iguais aos da base; muda so o que depende do corpo.
+base: wamp_t1_steering_meas_disc_dr_best_firmware_derated_collider_med_gall_floor_fall_paper_d33_rec8_sym_hiprel_yaw0_still_stillrew_wrturn_env.yaml
+set:
+  env_name: task_steering_multi
+  char_file: data/assets/multirobo/t1/t1.xml            # corpo de referencia (movimentos e escala da acao)
+  body_set: data/assets/multirobo/sets/mix_train.json
+  desc_norm_set: data/assets/multirobo/sets/mix_train.json
+  motion_file: data/datasets/dataset_multirobo_t1_locomotion.yaml
+  # raiz (3 + 3) e a pose padrao comum, na ordem canonica
+  init_pose: [0, 0, 0.68, 0, 0, 0,
+              0.1, 0.15, 0, -0.4, 0.1, -0.15, 0, -0.4, 0,
+              -0.2, 0, 0, 0.4, -0.2, 0, -0.2, 0, 0, 0.4, -0.2, 0]
+  key_bodies: [left_ankle_roll_link, right_ankle_roll_link, left_elbow_yaw_link, right_elbow_yaw_link]
+  head_dof_bodies: []                                   # sem cabeca no esqueleto comum

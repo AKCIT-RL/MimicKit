@@ -49,6 +49,9 @@ def build_env(env_file, engine_file, num_envs, device, visualize, record_video=F
     elif (env_name == "task_steering_meas"):
         import envs.steering.task_steering_meas_env as task_steering_meas_env
         env = task_steering_meas_env.TaskSteeringMeasEnv(env_config=env_config, engine_config=engine_config, num_envs=num_envs, device=device, visualize=visualize, record_video=record_video)
+    elif (env_name == "task_steering_multi"):
+        import envs.steering.task_steering_multi_env as task_steering_multi_env
+        env = task_steering_multi_env.TaskSteeringMultiEnv(env_config=env_config, engine_config=engine_config, num_envs=num_envs, device=device, visualize=visualize, record_video=record_video)
     elif (env_name == "task_location_meas"):
         import envs.steering.task_location_meas_env as task_location_meas_env
         env = task_location_meas_env.TaskLocationMeasEnv(env_config=env_config, engine_config=engine_config, num_envs=num_envs, device=device, visualize=visualize, record_video=record_video)

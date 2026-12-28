@@ -136,6 +136,8 @@ class TaskSteeringMultiEnv(task_steering_meas_env.TaskSteeringMeasEnv):
                          device=device, visualize=visualize, record_video=record_video)
         return
 
+    _push_active = False
+
     # ---------------------------------------------------------------- construcao
 
     def _build_env(self, env_id, config):
@@ -143,10 +145,33 @@ class TaskSteeringMultiEnv(task_steering_meas_env.TaskSteeringMeasEnv):
         orig = self._init_root_pos
         self._init_root_pos = orig.clone()
         self._init_root_pos[2] = body["stand_height"]
+        # Isaac Lab: massas e atrito por env so existem com o sim pronto (ver _apply_dr_runtime)
+        dr = self._dr_enabled
+        self._dr_enabled = dr and self._engine.supports_build_time_props()
         try:
             super()._build_env(env_id, dict(config, char_file=body["char_file"]))
         finally:
-            self._init_root_pos = orig
+            self._init_root_pos, self._dr_enabled = orig, dr
+        return
+
+    def _apply_push(self):
+        """Como na classe base, mas o Isaac Lab guarda a forca ate ser trocada: ao fim do empurrao e
+        preciso escrever um zero (mesmo cuidado de task_soccer_env)."""
+        active = bool(torch.any(self._push_force_b != 0.0))
+        if (active or self._push_active):
+            char_id = self._get_char_id()
+            rot = self._engine.get_root_rot(char_id)
+            f = torch_util.quat_rotate(rot, self._push_force_b) * self._push_impulse_scale
+            t = torch_util.quat_rotate(rot, self._push_torque_b) * self._push_impulse_scale
+            self._engine.set_body_wrench(None, char_id, 0, f, t)
+        self._push_active = active
+        return
+
+    def _apply_dr_runtime(self):
+        if (not self._engine.supports_build_time_props()):
+            for env_id in range(self.get_num_envs()):       # mesma ordem de sorteio da construcao
+                self._randomize_env_props(env_id)
+        super()._apply_dr_runtime()
         return
 
     def _build_action_bounds_pos(self, dof_low, dof_high):

@@ -8,7 +8,7 @@
 #  - new explicit block at the end: every body-name key whose CODE default carries T1 names (head/leg/knee/arm groups) or the
 #    T1 foot box, plus the foot keys whose default happens to match (declared so the yaml is the single source).
 # Unchanged on purpose (task, curriculum, gates, DR, reward weights): kept as T1 for parity; robot-calibrated values are
-# marked "G1-TODO". Action = absolute joint target centred on init_pose (action_center), 30 Hz (engine control_freq 30 / sim 120).
+# marked "G1-TODO". Action = absolute joint target centred on init_pose (action_center), 30 Hz (engine control_freq 30 / sim 240 since 2026-12-20, decimation 8).
 # Obs: measurable frame 6 + 3*29 + 12 = 105, actor input 31 x 105 = 3255 (T1: 87 / 2697).
 # Formerly T1-only code, now keyed (absent = T1 behaviour): action_center (bounds/normalizer centred on init_pose),
 # dr_torso_body (DR torso mass/CoM body; default body 0 = pelvis on the G1), recon_base_height (recon base-height

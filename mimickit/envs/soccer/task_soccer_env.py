@@ -35,6 +35,7 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         self._field_width = float(env_config.get("field_width", 9.0))
         self._goal_width = float(env_config.get("goal_width", 2.6))
         self._ball_radius = float(env_config.get("ball_radius", 0.11))
+        self._env_config_ball_color = [float(c) for c in env_config.get("ball_color", [1.0, 0.45, 0.0])]  # render only
         # gap between neighboring fields; every env gets its own field region
         # of the world so thousands of robots+balls never share one 14x9 box
         # (a single shared field blows up the PhysX broadphase pair count)
@@ -1346,7 +1347,9 @@ class TaskSoccerEnv(smp_env.SMPEnv):
                                           name="ball",
                                           start_pos=start_pos,
                                           start_rot=start_rot,
-                                          color=[0.9, 0.9, 0.9])
+                                          # render only (videos): orange to stand out on the grey ground plane
+                                          # (was 0.9 grey, invisible in the Lab videos, 2026-12-20); env key ball_color
+                                          color=list(self._env_config_ball_color))
         return ball_id
 
     def _build_sim_tensors(self, config):

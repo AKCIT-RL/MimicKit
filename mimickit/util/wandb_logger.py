@@ -44,7 +44,24 @@ class WandbLogger(logger.Logger):
                        config=self._param_config)
             wandb.define_metric("1_Info/Samples")
             wandb.define_metric("*", step_metric="1_Info/Samples")
+            self._add_run_meta()
         
+        return
+
+    def _add_run_meta(self):
+        # RUN_META_FILE (set by tsinghua's pipelines/lab_train.sbatch): a flat yaml {key: value} summary of the run
+        # (tools/lab/run_meta.py) merged into the run config. Bookkeeping only: any error is printed and ignored.
+        path = os.environ.get("RUN_META_FILE", "")
+        if (path == "" or not os.path.isfile(path)):
+            return
+        try:
+            import yaml
+            with open(path) as f:
+                meta = yaml.safe_load(f) or {}
+            wandb.config.update(meta, allow_val_change=True)
+            logger.Logger.print("Added {} run metadata keys to the W&B config from {}".format(len(meta), path))
+        except Exception as e:
+            logger.Logger.print("WARNING: run metadata not added to the W&B config ({})".format(e))
         return
 
     def log(self, key, val, collection=None, quiet=False):

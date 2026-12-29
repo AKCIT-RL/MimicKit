@@ -1,0 +1,6 @@
+# Retomada do walk1 apos queda de energia (2026-12-28): mesmo agente. A contagem de amostras volta a
+# zero ao carregar um checkpoint; com 2M a coleta dos normalizadores reabriria e deslocaria a entrada
+# da politica ja treinada. 0 = ficam congelados com os valores do checkpoint, como ja estavam.
+base: mcwamp_t1_steering_meas_mirror_recnorm_agent.yaml
+set:
+  normalizer_samples: 0

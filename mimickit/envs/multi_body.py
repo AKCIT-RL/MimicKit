@@ -27,6 +27,14 @@ def load_body_set(path):
         return json.load(f)
 
 
+def read_action_range(path, joint_names):
+    """Alcance de referencia por junta (contrato, action_range_ref), na ordem de joint_names; lados iguais."""
+    with open(path) as f:
+        ref = json.load(f)["action_range_ref"]
+    kinds = [n.replace("left_", "").replace("right_", "").replace("_joint", "") for n in joint_names]
+    return np.array([ref[k] for k in kinds], dtype=np.float32)
+
+
 def desc_matrix(bodies):
     keys = list(bodies[0]["desc"].keys())
     for b in bodies:
@@ -97,6 +105,8 @@ class MultiBodyMixin:
         ref = [b for b in load_body_set(env_config["desc_norm_set"])["bodies"]]
         self._ref_body = next(b for b in ref if b["char_file"] == env_config["char_file"])
 
+        self._action_range_contract = env_config.get("action_range_contract", "")   # vazio: limites do corpo de referencia
+
         ids = np.arange(num_envs) % len(bodies)
         self._body_ids_np = ids
         self._env_body = torch.as_tensor(ids, device=device, dtype=torch.long)
@@ -165,11 +175,15 @@ class MultiBodyMixin:
         return super()._build_action_bounds_pos(low, high)
 
     def _read_ref_limits(self):
-        lim = []
+        lim, names = [], []
         root = ET.parse(self._ref_body["char_file"]).getroot().find("worldbody")
         for joint in root.iter("joint"):
             if (joint.get("range") is not None):
                 lim.append([float(v) for v in joint.get("range").split()])
+                names.append(joint.get("name"))
+        if (self._action_range_contract):
+            half = read_action_range(self._action_range_contract, names)
+            return -half, half
         lim = np.array(lim, dtype=np.float32)
         return lim[:, 0], lim[:, 1]
 

@@ -1,0 +1,12 @@
+--num_envs 3072
+--visualize false
+
+--engine_config data/engines/isaac_lab_engine_sim240.yaml
+--env_config data/envs/multirobo_walk_env.yaml
+--agent_config data/agents/multirobo_walk_resume_agent.yaml
+
+--logger txt
+--save_int_models true
+--max_samples 162000000
+
+--model_file output_lab/walk1b/int_models/model_0000000200.pt

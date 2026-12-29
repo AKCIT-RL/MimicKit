@@ -9,6 +9,8 @@ Mesmos termos e pesos da classe base. O que depende do corpo (comum em envs/mult
   pes proximos       distancia entre os pes / s
   juntas e torque    limites do corpo
   reconstrucao       altura da raiz normalizada pela altura em pe
+  contagem de chute  kick_count_foot_box (desligado): o episodio conta como chute se a caixa do pe encostou na bola,
+                     nao pela distancia do centro do pe; vale para o log e a trava do curriculo, nao para a recompensa
 
 Com o corpo de referencia tudo volta aos valores da classe base (tests/unit/test_multi_soccer.py).
 """
@@ -18,6 +20,7 @@ import torch
 
 import envs.base_env as base_env
 import envs.multi_body as multi_body
+import envs.soccer.foot_touch as foot_touch
 import envs.soccer.soccer_util as soccer_util
 import envs.soccer.task_soccer_env as task_soccer_env
 
@@ -29,6 +32,8 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
 
     def __init__(self, env_config, engine_config, num_envs, device, visualize, record_video=False):
         self._init_bodies(env_config, num_envs, device)
+        self._count_foot_box = bool(env_config.get("kick_count_foot_box", False))
+        self._foot_touch = None
         # por corpo, desde o ultimo log: episodios, quedas, episodios com chute, gols, juntas no limite de
         # torque, passos
         self._mb_stats = torch.zeros([len(self._body_set["bodies"]), 6], device=device, dtype=torch.float)
@@ -134,7 +139,31 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
 
     # ------------------------------------------------------------------ por corpo
 
+    def _record_prev_states(self):
+        super()._record_prev_states()
+        if (self._count_foot_box):
+            if (self._foot_touch is None):
+                self._foot_touch = foot_touch.FootTouch(self)
+            self._foot_touch.start()        # antes da fisica, depois de qualquer reposicionamento
+        return
+
     def _update_done(self):
+        if (not self._count_foot_box):
+            return self._update_done_stats()
+        # a classe base decide "chutou" por _ep_min_foot_dist < _kick_contact_dist: poe o valor do lado certo do
+        # limite so durante a conta e devolve o original aos episodios que continuam
+        self._foot_touch.step()
+        dist = self._ep_min_foot_dist.clone()
+        lim = torch.as_tensor(self._kick_contact_dist, device=dist.device)
+        self._ep_min_foot_dist[:] = torch.where(self._foot_touch.touched(), torch.minimum(dist, lim - 1e-4),
+                                                torch.maximum(dist, lim))
+        self._update_done_stats()
+        going = self._done_buf == base_env.DoneFlags.NULL.value
+        self._ep_min_foot_dist[:] = torch.where(going, dist, self._ep_min_foot_dist)
+        self._foot_touch.gap[~going] = 10.0
+        return
+
+    def _update_done_stats(self):
         # os contadores do episodio sao zerados pela classe base quando ele termina
         kicked = torch.logical_and(self._ep_min_foot_dist < self._kick_contact_dist, self._ep_peak_ball_speed > 1.0)
         super()._update_done()

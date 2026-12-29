@@ -1,83 +1,84 @@
+# Pasta sem "t1_kick" no nome: TaskSoccerEnv marca como chute todo clipe cujo caminho tem esse texto.
 # Clipes do T1 no esqueleto canonico (tools/multirobo/convert_motions.py). Mesmos pesos de
 # data/datasets/dataset_t1_accad_walk_omni_kick_run_collider_med.yaml
 motions:
-- file: data/motions/multirobo_t1_kick/Male2_B1_StandToWalk.pkl
+- file: data/motions/multirobo_t1_soccer/Male2_B1_StandToWalk.pkl
   weight: 3.62
-- file: data/motions/multirobo_t1_kick/Male2_B2_WalkToStand.pkl
+- file: data/motions/multirobo_t1_soccer/Male2_B2_WalkToStand.pkl
   weight: 3.63
-- file: data/motions/multirobo_t1_kick/Male2_B3_Walk.pkl
+- file: data/motions/multirobo_t1_soccer/Male2_B3_Walk.pkl
   weight: 4.42
-- file: data/motions/multirobo_t1_kick/Male2_B4_StandToWalkBackwards.pkl
+- file: data/motions/multirobo_t1_soccer/Male2_B4_StandToWalkBackwards.pkl
   weight: 4.6
-- file: data/motions/multirobo_t1_kick/Male2_B5_WalkBackwards.pkl
+- file: data/motions/multirobo_t1_soccer/Male2_B5_WalkBackwards.pkl
   weight: 6.3
-- file: data/motions/multirobo_t1_kick/Male2_B6_WalkBackwardsToStand.pkl
+- file: data/motions/multirobo_t1_soccer/Male2_B6_WalkBackwardsToStand.pkl
   weight: 6.23
-- file: data/motions/multirobo_t1_kick/Male2_B7_WalkBackwardsTurnForward.pkl
+- file: data/motions/multirobo_t1_soccer/Male2_B7_WalkBackwardsTurnForward.pkl
   weight: 6.07
-- file: data/motions/multirobo_t1_kick/Male2_B8_WalkBackwardsStopForward.pkl
+- file: data/motions/multirobo_t1_soccer/Male2_B8_WalkBackwardsStopForward.pkl
   weight: 6.4
-- file: data/motions/multirobo_t1_kick/Male2_B9_WalkTurnLeft90.pkl
+- file: data/motions/multirobo_t1_soccer/Male2_B9_WalkTurnLeft90.pkl
   weight: 5.03
-- file: data/motions/multirobo_t1_kick/Male2_B10_WalkTurnLeft45.pkl
+- file: data/motions/multirobo_t1_soccer/Male2_B10_WalkTurnLeft45.pkl
   weight: 4.93
-- file: data/motions/multirobo_t1_kick/Male2_B11_WalkTurnLeft135.pkl
+- file: data/motions/multirobo_t1_soccer/Male2_B11_WalkTurnLeft135.pkl
   weight: 5.53
-- file: data/motions/multirobo_t1_kick/Male2_B12_WalkTurnRight90.pkl
+- file: data/motions/multirobo_t1_soccer/Male2_B12_WalkTurnRight90.pkl
   weight: 5.37
-- file: data/motions/multirobo_t1_kick/Male2_B13_WalkTurnRight135.pkl
+- file: data/motions/multirobo_t1_soccer/Male2_B13_WalkTurnRight135.pkl
   weight: 6.33
-- file: data/motions/multirobo_t1_kick/Male2_B14_WalkTurnRight45.pkl
+- file: data/motions/multirobo_t1_soccer/Male2_B14_WalkTurnRight45.pkl
   weight: 4.93
-- file: data/motions/multirobo_t1_kick/Male2_B15_WalkTurnAround.pkl
+- file: data/motions/multirobo_t1_soccer/Male2_B15_WalkTurnAround.pkl
   weight: 6.87
-- file: data/motions/multirobo_t1_kick/Male2_B16_WalkTurnChange.pkl
+- file: data/motions/multirobo_t1_soccer/Male2_B16_WalkTurnChange.pkl
   weight: 7.17
-- file: data/motions/multirobo_t1_kick/Male2_B22_SideStepLeft.pkl
+- file: data/motions/multirobo_t1_soccer/Male2_B22_SideStepLeft.pkl
   weight: 2.47
-- file: data/motions/multirobo_t1_kick/Male2_B23_SideStepRight.pkl
+- file: data/motions/multirobo_t1_soccer/Male2_B23_SideStepRight.pkl
   weight: 3.0
-- file: data/motions/multirobo_t1_kick/kick01_toque_curto_parado.pkl
+- file: data/motions/multirobo_t1_soccer/kick01_toque_curto_parado.pkl
   weight: 2.35
-- file: data/motions/multirobo_t1_kick/kick02_toque_curto_lateral.pkl
+- file: data/motions/multirobo_t1_soccer/kick02_toque_curto_lateral.pkl
   weight: 1.89
-- file: data/motions/multirobo_t1_kick/kick03_toque_suave_giro.pkl
+- file: data/motions/multirobo_t1_soccer/kick03_toque_suave_giro.pkl
   weight: 2.43
-- file: data/motions/multirobo_t1_kick/kick04_chute_lateral_dir.pkl
+- file: data/motions/multirobo_t1_soccer/kick04_chute_lateral_dir.pkl
   weight: 2.14
-- file: data/motions/multirobo_t1_kick/kick05_passe_frontal_longo.pkl
+- file: data/motions/multirobo_t1_soccer/kick05_passe_frontal_longo.pkl
   weight: 2.36
-- file: data/motions/multirobo_t1_kick/kick06_toque_conducao.pkl
+- file: data/motions/multirobo_t1_soccer/kick06_toque_conducao.pkl
   weight: 1.73
-- file: data/motions/multirobo_t1_kick/kick07_toque_lateral_dir_curto.pkl
+- file: data/motions/multirobo_t1_soccer/kick07_toque_lateral_dir_curto.pkl
   weight: 1.91
-- file: data/motions/multirobo_t1_kick/kick08_passe_lateral_esq.pkl
+- file: data/motions/multirobo_t1_soccer/kick08_passe_lateral_esq.pkl
   weight: 2.95
-- file: data/motions/multirobo_t1_kick/kick09_passada_e_passe.pkl
+- file: data/motions/multirobo_t1_soccer/kick09_passada_e_passe.pkl
   weight: 2.63
-- file: data/motions/multirobo_t1_kick/kick10_toque_lateral_rapido.pkl
+- file: data/motions/multirobo_t1_soccer/kick10_toque_lateral_rapido.pkl
   weight: 2.03
-- file: data/motions/multirobo_t1_kick/kick11_passada_e_toque_andando.pkl
+- file: data/motions/multirobo_t1_soccer/kick11_passada_e_toque_andando.pkl
   weight: 2.09
-- file: data/motions/multirobo_t1_kick/kick12_chute_forte_frontal_dir.pkl
+- file: data/motions/multirobo_t1_soccer/kick12_chute_forte_frontal_dir.pkl
   weight: 2.26
-- file: data/motions/multirobo_t1_kick/kick13_toque_pe_interno_curto.pkl
+- file: data/motions/multirobo_t1_soccer/kick13_toque_pe_interno_curto.pkl
   weight: 1.71
-- file: data/motions/multirobo_t1_kick/kick14_passe_frontal_impulso.pkl
+- file: data/motions/multirobo_t1_soccer/kick14_passe_frontal_impulso.pkl
   weight: 2.48
-- file: data/motions/multirobo_t1_kick/t1_walk_to_run.pkl
+- file: data/motions/multirobo_t1_soccer/t1_walk_to_run.pkl
   weight: 3.0
-- file: data/motions/multirobo_t1_kick/t1_run_turn_left45.pkl
+- file: data/motions/multirobo_t1_soccer/t1_run_turn_left45.pkl
   weight: 3.0
-- file: data/motions/multirobo_t1_kick/t1_run_turn_left90.pkl
+- file: data/motions/multirobo_t1_soccer/t1_run_turn_left90.pkl
   weight: 3.0
-- file: data/motions/multirobo_t1_kick/t1_run_turn_left135.pkl
+- file: data/motions/multirobo_t1_soccer/t1_run_turn_left135.pkl
   weight: 3.0
-- file: data/motions/multirobo_t1_kick/t1_run_turn_right45.pkl
+- file: data/motions/multirobo_t1_soccer/t1_run_turn_right45.pkl
   weight: 3.0
-- file: data/motions/multirobo_t1_kick/t1_run_turn_right90.pkl
+- file: data/motions/multirobo_t1_soccer/t1_run_turn_right90.pkl
   weight: 3.0
-- file: data/motions/multirobo_t1_kick/t1_run_turn_right135.pkl
+- file: data/motions/multirobo_t1_soccer/t1_run_turn_right135.pkl
   weight: 3.0
-- file: data/motions/multirobo_t1_kick/t1_run_turn_around.pkl
+- file: data/motions/multirobo_t1_soccer/t1_run_turn_around.pkl
   weight: 3.0

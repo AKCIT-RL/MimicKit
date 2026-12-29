@@ -76,6 +76,10 @@ class IsaacLabEngine(engine.Engine):
         if (visualize):
             record_video = False
 
+        # buffers opcionais do PhysX; chave ausente = padrao do Isaac Lab
+        self._physx_capacity = {k: int(config[k]) for k in ("gpu_found_lost_pairs_capacity",
+                                                            "gpu_found_lost_aggregate_pairs_capacity",
+                                                            "gpu_total_aggregate_pairs_capacity") if k in config}
         self._create_simulator(sim_timestep, visualize, record_video)
 
         self._env_spacing = config["env_spacing"]
@@ -901,6 +905,8 @@ class IsaacLabEngine(engine.Engine):
         sim_cfg.physx.max_position_iteration_count = 4
         sim_cfg.physx.max_velocity_iteration_count = 0
         sim_cfg.physx.gpu_max_rigid_contact_count = 8 * 1024 * 1024
+        for key, val in self._physx_capacity.items():
+            setattr(sim_cfg.physx, key, val)
         sim_cfg.physics_material.static_friction = 1.0
         sim_cfg.physics_material.dynamic_friction = 1.0
         

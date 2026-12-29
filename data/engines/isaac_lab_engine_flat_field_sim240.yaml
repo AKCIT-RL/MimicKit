@@ -6,6 +6,10 @@ control_mode: "pos"
 control_freq: 30
 sim_freq: 240
 env_spacing: 0
+# corpos e bolas nascem todos no mesmo ponto: os pares crescem com num_envs^2 e passam do padrao com 2048 envs
+gpu_found_lost_pairs_capacity: 8388608
+gpu_found_lost_aggregate_pairs_capacity: 67108864
+gpu_total_aggregate_pairs_capacity: 4194304
 
 ground:
   type: "plane"

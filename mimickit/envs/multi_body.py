@@ -152,6 +152,7 @@ class MultiBodyMixin:
                 vals["tar_vel"] = self._tar_dir[..., 0:2] * self._tar_speed.unsqueeze(-1)
             if (getattr(self, "_ball_id", None) is not None):
                 vals["ball_pos"] = e.get_root_pos(self._ball_id)
+                vals["goal_pos"] = self._goal_pos
             self._trace.add(vals)
         return out
 

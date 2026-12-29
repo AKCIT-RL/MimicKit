@@ -4,7 +4,7 @@ base: mcwamp_t1_soccer_enc_k74_env.yaml
 set:
   env_name: task_soccer_multi
   char_file: data/assets/multirobo/t1/t1.xml            # corpo de referencia (movimentos e escala da acao)
-  body_set: data/assets/multirobo/sets/mix_train.json
+  body_set: data/assets/multirobo/sets/mix3_train.json   # T1, G1, T2 e 61 gerados; a normalizacao da descricao fica a do walk1c
   desc_norm_set: data/assets/multirobo/sets/mix_train.json
   motion_file: data/datasets/dataset_multirobo_t1_kick.yaml
   init_pose: [0, 0, 0.68, 0, 0, 0,

@@ -8,11 +8,14 @@ Usado por steering/task_steering_multi_env.py (andar) e soccer/task_soccer_multi
 
 import copy
 import json
+import os
 import xml.etree.ElementTree as ET
 
 import numpy as np
 import torch
 
+import envs.base_env as base_env
+import envs.state_trace as state_trace
 import envs.steering.steering_util as steering_util
 import util.torch_util as torch_util
 
@@ -119,6 +122,38 @@ class MultiBodyMixin:
         self._mb_foot_ids = [ref_names.index(n) for n in ("left_ankle_roll_link", "right_ankle_roll_link")]
         self._mb_pick = pick
         return
+
+    # -------------------------------------------------------------------- videos
+
+    _trace = None
+
+    def set_mode(self, mode):
+        super().set_mode(mode)
+        out_dir = os.environ.get("MR_TRACE_DIR", "")
+        if (not out_dir):
+            return
+        if (self._trace is None):
+            bodies = self._body_set["bodies"]
+            self._trace = state_trace.StateTrace(out_dir, [b["name"] for b in bodies],
+                                                 [b["char_file"] for b in bodies], self._engine.get_timestep())
+        if (mode == base_env.EnvMode.TEST):
+            self._trace.start()
+        else:
+            self._trace.stop()
+        return
+
+    def step(self, action):
+        out = super().step(action)
+        if (self._trace is not None):
+            e, c = self._engine, self._get_char_id()
+            vals = {"root_pos": e.get_root_pos(c), "root_rot": e.get_root_rot(c), "dof_pos": e.get_dof_pos(c),
+                    "root_vel": e.get_root_vel(c), "done": self._done_buf}
+            if (hasattr(self, "_tar_dir") and hasattr(self, "_tar_speed")):
+                vals["tar_vel"] = self._tar_dir[..., 0:2] * self._tar_speed.unsqueeze(-1)
+            if (getattr(self, "_ball_id", None) is not None):
+                vals["ball_pos"] = e.get_root_pos(self._ball_id)
+            self._trace.add(vals)
+        return out
 
     # ------------------------------------------------------------------- limites
 

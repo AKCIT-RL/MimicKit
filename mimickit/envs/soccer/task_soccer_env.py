@@ -884,6 +884,10 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         assert self._kick_contact_metric in ("ankle", "foot_box"), self._kick_contact_metric
         self._kick_contact_box_tol = float(env_config.get("kick_contact_box_tol", 0.03))  # m
         self._kick_contact_sweep_n = max(int(env_config.get("kick_contact_sweep_n", 4)), 1)
+        # foot_box only: a kick event counts for kicked (gates) only if the ball leaves at >= this speed (m/s) at the
+        # event step; bumps from walking/falling into the ball (~1 m/s) do not. The kick_contact reward is unchanged.
+        # 0 = off. k01d: 2.0 (k01b kicks gain >= 3.6 m/s in one step, MuJoCo; k01d smoke bumps ~1 m/s)
+        self._kick_ep_min_ball_speed = float(env_config.get("kick_ep_min_ball_speed", 0.0))
         # >0: the kick bonus is paid only after the robot stays up this many control steps
         # after the contact (a fall in between cancels it); 0 = paid at the contact
         self._kick_contact_hold_steps = int(env_config.get("kick_contact_hold_steps", 0))
@@ -2585,7 +2589,7 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         kick_event = torch.logical_and(near, gain >= self._kick_contact_min_gain)
         # a robot that fell onto the ball does not count as a kick
         kick_event = torch.logical_and(kick_event, root_pos[:, 2] > self._kick_contact_min_height)
-        self._ep_kick_event |= kick_event
+        self._ep_kick_event |= torch.logical_and(kick_event, ball_speed >= self._kick_ep_min_ball_speed)
         contact_cap = self._kick_contact_gain_cap
         impulse_cap = self._kick_impulse_cap
         over_limit = self._kick_overspeed_limit

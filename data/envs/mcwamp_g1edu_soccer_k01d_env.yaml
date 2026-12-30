@@ -265,3 +265,6 @@ kick_foot_box_half: [0.103, 0.0365, 0.02]
 kick_contact_metric: foot_box
 kick_contact_box_tol: 0.03
 kick_contact_sweep_n: 4
+# kicked (gates) also needs the ball to leave the kick event at >= 2 m/s: the k01d smoke (6M, 97% falls) already read
+# kicked 0.23-0.33 from bumps (mean peak ball speed ~0.8-1.0 m/s); k01b real kicks gain >= 3.6 m/s in one step (MuJoCo)
+kick_ep_min_ball_speed: 2.0

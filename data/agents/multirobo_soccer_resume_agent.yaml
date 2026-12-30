@@ -1,0 +1,5 @@
+# Retomada de um treino de chute: mesmo agente. A contagem de amostras volta a zero ao carregar um checkpoint;
+# 0 = normalizadores congelados com os valores do checkpoint, como ja estavam desde 2M.
+base: mcwamp_t1_soccer_enc_k74b_agent.yaml
+set:
+  normalizer_samples: 0

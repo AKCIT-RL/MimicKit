@@ -1,0 +1,4 @@
+# Retomada do kickp_full em 154,1M de amostras: relogio do curriculo no valor do checkpoint (travas 0, 1 e 2 ja abertas).
+base: multirobo_soccer_env.yaml
+set:
+  curriculum_sample_offset: 39773056

@@ -12,6 +12,11 @@ Mesmos termos e pesos da classe base. O que depende do corpo (comum em envs/mult
   contagem de chute  kick_count_foot_box (desligado): o episodio conta como chute se a caixa do pe encostou na bola,
                      nao pela distancia do centro do pe; vale para o log e a trava do curriculo, nao para a recompensa
 
+reward_body_scale: false (versao "Sem normalizar recompensa", H1) devolve aos numeros da config, que sao os do corpo
+de referencia, so a recompensa: distancia de contato, altura minima, distancia entre os pes e comprimentos do estilo.
+Limites de junta e de torque continuam os do robo (o simulador os le do modelo); obs, reset, contagem de chute e
+travas do curriculo nao mudam.
+
 Com o corpo de referencia tudo volta aos valores da classe base (tests/unit/test_multi_soccer.py).
 """
 
@@ -71,6 +76,7 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
         toe = lambda b: b["foot_pos"][0] + b["foot_half"][0]
         self._mb_stand_z = self._mb_pick([b["stand_height"] for b in bodies])
         self._mb_stand_ratio = self._mb_stand_z / ref["stand_height"]
+        self._ref_kick_contact = (self._kick_contact_dist, self._kick_contact_min_height)
         self._kick_contact_dist = self._kick_contact_dist + self._mb_pick([toe(b) - toe(ref) for b in bodies])
         self._kick_contact_min_height = self._kick_contact_min_height * self._mb_stand_ratio
         self._foot_out_sign = torch.tensor([1.0 if "left" in b else -1.0 for b in self._kick_feet_bodies],
@@ -126,8 +132,20 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
 
     # ---------------------------------------------------------------- recompensa
 
+    def _cache_task_reward(self, ball_pos, ball_vel, rolling):
+        if (self._reward_body_scale):
+            return super()._cache_task_reward(ball_pos, ball_vel, rolling)
+        own = (self._kick_contact_dist, self._kick_contact_min_height)
+        self._kick_contact_dist, self._kick_contact_min_height = self._ref_kick_contact
+        try:
+            return super()._cache_task_reward(ball_pos, ball_vel, rolling)
+        finally:
+            self._kick_contact_dist, self._kick_contact_min_height = own
+
     def _cache_aux_reward(self, ball_pos):
         super()._cache_aux_reward(ball_pos)
+        if (not self._reward_body_scale):
+            return
         feet = self._engine.get_body_pos(self._get_char_id())[:, self._foot_body_ids]
         s = self._mb_scale.unsqueeze(-1)
         prox = lambda left, right: soccer_util.compute_foot_proximity_penalty(left, right, self._foot_min_dist)

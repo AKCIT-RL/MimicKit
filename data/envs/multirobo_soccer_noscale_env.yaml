@@ -1,0 +1,5 @@
+# Versao "Sem normalizar recompensa" (H1, docs/multirobo, etapa 3): igual a Completa, mas a recompensa usa os numeros
+# do T1 em todos os corpos (distancia de contato, altura minima no chute, distancia entre os pes, estilo).
+base: multirobo_soccer_env.yaml
+set:
+  reward_body_scale: false

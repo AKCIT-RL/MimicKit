@@ -124,6 +124,8 @@ class MultiBodyMixin:
         self._mb_corners = pick([corners(b) for b in bodies])
         self._ref_corners = torch.as_tensor(corners(self._ref_body), device=device, dtype=torch.float)
         self._mb_scale = pick([b["leg"] / self._ref_body["leg"] for b in bodies])
+        # false: recompensa com os numeros do corpo de referencia para todos (versao "Sem normalizar", H1)
+        self._reward_body_scale = bool(env_config.get("reward_body_scale", True))
         # desc_body: politica treinada num corpo so. A descricao dela foi constante no treino; noutro corpo
         # ela seria uma entrada nunca vista, entao fica a do corpo de treino (nome em desc_norm_set)
         desc_body = env_config.get("desc_body", None)
@@ -243,6 +245,8 @@ class MultiBodyMixin:
 
     def _update_disc_hist(self):
         # amp_env._update_disc_hist com os tres comprimentos divididos por s; o resto e angulo
+        if (not self._reward_body_scale):
+            return super()._update_disc_hist()
         char_id, e = self._get_char_id(), self._engine
         inv = (1.0 / self._mb_scale).unsqueeze(-1)
         self._disc_hist_root_pos.push(e.get_root_pos(char_id) * inv)
@@ -252,6 +256,16 @@ class MultiBodyMixin:
         self._disc_hist_dof_vel.push(e.get_dof_vel(char_id))
         self._disc_hist_body_pos.push(e.get_body_pos(char_id) * inv.unsqueeze(-1))
         self._disc_hist_joint_rot.push(self._kin_char_model.dof_to_rot(e.get_dof_pos(char_id)))
+        return
+
+    def _reset_disc_hist(self, env_ids):
+        super()._reset_disc_hist(env_ids)
+        if (not self._reward_body_scale):
+            # o historico inicial vem do movimento, no tamanho da referencia, e o robo comeca com a raiz x s:
+            # sem isto haveria um salto de posicao nos primeiros passos
+            for hist in (self._disc_hist_root_pos, self._disc_hist_root_vel, self._disc_hist_body_pos):
+                val = hist.get_all()[env_ids]
+                hist.fill(env_ids, val * self._mb_scale[env_ids].view([-1] + [1] * (val.dim() - 1)))
         return
 
     # ----------------------------------------------------------------------- obs

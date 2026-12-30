@@ -10,6 +10,10 @@ class AMPEnv(deepmimic_env.DeepMimicEnv):
     def __init__(self, env_config, engine_config, num_envs, device, visualize, record_video=False):
         self._num_disc_obs_steps = env_config["num_disc_obs_steps"]
         self._disc_dof_vel_obs = env_config.get("disc_dof_vel_obs", True)
+        # joints (MJCF names) the discriminator must not see: identity rotation and zero velocity on both the agent and
+        # the demo side, so the dimension is constant and equal (obs size unchanged). Absent / [] = unchanged behaviour.
+        # G1 (k01d): the retargeted clips never move wrist pitch/yaw, any motion there gives the robot away.
+        self._disc_ignore_joints = list(env_config.get("disc_ignore_joints", []))
         super().__init__(env_config=env_config, engine_config=engine_config, num_envs=num_envs, device=device,
                          visualize=visualize, record_video=record_video)
         return
@@ -34,8 +38,36 @@ class AMPEnv(deepmimic_env.DeepMimicEnv):
         disc_obs = self._compute_disc_obs_demo(motion_ids, motion_times0)
         return disc_obs
 
+    def _build_disc_ignore_ids(self):
+        if (hasattr(self, "_disc_ign_jids")):
+            return
+        model = self._kin_char_model
+        names = {model.get_joint(j).name: j for j in range(1, model.get_num_joints())}
+        jids, dids = [], []
+        for name in self._disc_ignore_joints:
+            assert name in names, "disc_ignore_joints: unknown joint {}".format(name)
+            j = names[name]
+            jids.append(j - 1)  # joint_rot skips the root joint
+            d0, dn = model.get_joint_dof_idx(j), model.get_joint_dof_dim(j)
+            dids.extend(range(d0, d0 + dn))
+        self._disc_ign_jids = torch.tensor(jids, device=self._device, dtype=torch.long)
+        self._disc_ign_dids = torch.tensor(dids, device=self._device, dtype=torch.long)
+        return
+
+    def _mask_disc_ignored(self, joint_rot, dof_vel):
+        if (len(self._disc_ignore_joints) == 0):
+            return joint_rot, dof_vel
+        self._build_disc_ignore_ids()
+        joint_rot = joint_rot.clone()
+        dof_vel = dof_vel.clone()
+        joint_rot[..., self._disc_ign_jids, :] = 0.0
+        joint_rot[..., self._disc_ign_jids, 3] = 1.0  # xyzw identity
+        dof_vel[..., self._disc_ign_dids] = 0.0
+        return joint_rot, dof_vel
+
     def _compute_disc_obs_demo(self, motion_ids, motion_times0):
         root_pos, root_rot, root_vel, root_ang_vel, joint_rot, dof_vel, body_pos = self._fetch_disc_demo_data(motion_ids, motion_times0)
+        joint_rot, dof_vel = self._mask_disc_ignored(joint_rot, dof_vel)
         
         if (self._track_global_root()):
             ref_root_pos = torch.zeros_like(root_pos[..., -1, :])
@@ -211,6 +243,7 @@ class AMPEnv(deepmimic_env.DeepMimicEnv):
             joint_rot = joint_rot[env_ids]
             dof_vel = dof_vel[env_ids]
             body_pos = body_pos[env_ids]
+        joint_rot, dof_vel = self._mask_disc_ignored(joint_rot, dof_vel)
         
         if (self._track_global_root()):
             ref_root_pos = torch.zeros_like(root_pos[..., -1, :])

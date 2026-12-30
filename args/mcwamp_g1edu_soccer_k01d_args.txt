@@ -1,0 +1,14 @@
+# g1edu k01d DRAFT (2026-12-30) = from scratch, k01b + (1) foot_box kick metric and kick_contact reward
+# (mcwamp_g1edu_soccer_k01d_env.yaml) + (2) motor envelope (isaac_lab_engine_flat_field_pdx_vlim_g1edu.yaml).
+# Two variables on purpose (user decision): without the envelope the knee reached 44 rad/s (motor X2 22.7).
+--num_envs 2048
+--visualize false
+
+--engine_config data/engines/isaac_lab_engine_flat_field_pdx_vlim_g1edu.yaml
+--env_config data/envs/mcwamp_g1edu_soccer_k01d_env.yaml
+--agent_config data/agents/mcwamp_g1edu_soccer_std075_agent.yaml
+
+--logger wandb
+--save_int_models true
+--max_samples 480000000
+--out_dir output/g1edu_soccer_k01d/

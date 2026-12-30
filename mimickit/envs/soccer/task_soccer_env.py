@@ -871,6 +871,19 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         self._kick_contact_min_gain = float(env_config.get("kick_contact_min_gain", 0.3))  # m/s
         self._kick_contact_gain_cap = float(env_config.get("kick_contact_gain_cap", 2.0))  # m/s
         self._kick_contact_min_height = float(env_config.get("kick_contact_min_height", 0.4))  # m, root z
+        # how "the foot is at the ball" is measured for the kick event (kick_contact reward, overspeed) and the
+        # kicked / foot_contact episode diagnostics (the curriculum gates read kicked):
+        #   ankle    (default, T1): foot body origin -> ball centre < kick_contact_dist, at this or the previous step;
+        #            kicked = that distance anywhere in the episode and a peak ball speed > 1 m/s
+        #   foot_box (G1, k01d): gap between the foot collision box (kick_foot_box_center / _half, foot frame) and
+        #            the ball surface < kick_contact_box_tol, checked along the foot path between the previous and
+        #            this step (kick_contact_sweep_n + 1 poses), because a fast foot crosses the ball between two
+        #            30 Hz steps; kicked = at least one kick event (gap + ball speed gain + root height) in the
+        #            episode and a peak ball speed > 1 m/s. Shin / knee strikes do not count.
+        self._kick_contact_metric = str(env_config.get("kick_contact_metric", "ankle"))
+        assert self._kick_contact_metric in ("ankle", "foot_box"), self._kick_contact_metric
+        self._kick_contact_box_tol = float(env_config.get("kick_contact_box_tol", 0.03))  # m
+        self._kick_contact_sweep_n = max(int(env_config.get("kick_contact_sweep_n", 4)), 1)
         # >0: the kick bonus is paid only after the robot stays up this many control steps
         # after the contact (a fall in between cancels it); 0 = paid at the contact
         self._kick_contact_hold_steps = int(env_config.get("kick_contact_hold_steps", 0))
@@ -1554,6 +1567,7 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         self._ep_peak_ball_speed = torch.zeros([num_envs], device=self._device, dtype=torch.float)
         self._ep_peak_ball_angle = torch.zeros([num_envs], device=self._device, dtype=torch.float)
         self._ep_min_foot_dist = torch.full([num_envs], 10.0, device=self._device, dtype=torch.float)
+        self._ep_kick_event = torch.zeros([num_envs], device=self._device, dtype=torch.bool)
         self._prev_percep_valid = torch.ones([num_envs], device=self._device, dtype=torch.bool)
         self._percep_lost_since = torch.full([num_envs], -1.0, device=self._device,
                                              dtype=torch.float)
@@ -2559,11 +2573,19 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         foot_ball_r = torch.clamp(self._prev_foot_ball_dist - foot_d, -0.2, 0.2) \
             * kick_still.float()
         gain = ball_speed - self._prev_ball_speed
-        # the ball already left the foot at the end of the kick step: use the closer of the two steps
-        near = torch.minimum(self._prev_foot_ball_dist, foot_d) < self._kick_contact_dist
+        near_d = None
+        if (self._kick_contact_metric == "foot_box"):
+            if (self._prev_foot_pos is None):
+                self._store_prev_foot_state(torch.arange(ball_pos.shape[0], device=self._device))
+            near_d = self._swept_foot_box_gap(ball_pos)
+            near = near_d < self._kick_contact_box_tol
+        else:
+            # the ball already left the foot at the end of the kick step: use the closer of the two steps
+            near = torch.minimum(self._prev_foot_ball_dist, foot_d) < self._kick_contact_dist
         kick_event = torch.logical_and(near, gain >= self._kick_contact_min_gain)
         # a robot that fell onto the ball does not count as a kick
         kick_event = torch.logical_and(kick_event, root_pos[:, 2] > self._kick_contact_min_height)
+        self._ep_kick_event |= kick_event
         contact_cap = self._kick_contact_gain_cap
         impulse_cap = self._kick_impulse_cap
         over_limit = self._kick_overspeed_limit
@@ -2751,7 +2773,7 @@ class TaskSoccerEnv(smp_env.SMPEnv):
                                 self._kick_pow_adapt_thr, self._kick_pow_adapt_step, self._kick_pow_adapt_lo_min)
             if (self._kick_pow_adapt):
                 d.add_mean("kick_pow_adapt_lo", torch.full_like(v0, self._kick_pow_adapt_lo))
-        self._update_kick_diag(ball_pos, ball_vel, ball_speed, foot_d)
+        self._update_kick_diag(ball_pos, ball_vel, ball_speed, foot_d, near_d)
         self._prev_foot_ball_dist[:] = foot_d
         self._prev_ball_speed[:] = ball_speed
         self._store_prev_foot_state(None)
@@ -3006,7 +3028,7 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         d = torch.linalg.norm(body_pos[:, self._foot_body_ids, :] - ball_pos.unsqueeze(1), dim=-1)
         return d.min(dim=1).values
 
-    def _update_kick_diag(self, ball_pos, ball_vel, ball_speed, foot_d):
+    def _update_kick_diag(self, ball_pos, ball_vel, ball_speed, foot_d, near_d=None):
         """Per-episode peak ball speed, the ball direction at that peak (angle to the
         goal, deg) and the closest foot approach; summed at episode end."""
         to_goal = self._kick_tgt[:, 0:2] - ball_pos[:, 0:2]
@@ -3016,9 +3038,46 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         new_peak = ball_speed > self._ep_peak_ball_speed
         self._ep_peak_ball_angle[:] = torch.where(new_peak, ang, self._ep_peak_ball_angle)
         self._ep_peak_ball_speed[:] = torch.where(new_peak, ball_speed, self._ep_peak_ball_speed)
-        self._ep_min_foot_dist[:] = torch.minimum(self._ep_min_foot_dist,
-                                                  torch.minimum(self._prev_foot_ball_dist, foot_d))
+        # foot_box: the swept box-to-ball-surface gap; ankle: the closer of the two steps' origin distances
+        step_d = near_d if (near_d is not None) else torch.minimum(self._prev_foot_ball_dist, foot_d)
+        self._ep_min_foot_dist[:] = torch.minimum(self._ep_min_foot_dist, step_d)
         return
+
+    def _foot_box_gap(self, foot_pos, foot_rot, ball_pos):
+        """Min over the kick feet of the gap (m) between the foot collision box and the ball surface (<= 0 when
+        the box touches or overlaps the ball). foot_pos/rot [N, feet, 3/4], ball_pos [N, 3]."""
+        if (getattr(self, "_kick_box_c", None) is None):
+            self._kick_box_c = torch.tensor(self._kick_foot_box_center, device=self._device, dtype=torch.float)
+            self._kick_box_h = torch.tensor(self._kick_foot_box_half, device=self._device, dtype=torch.float)
+        n, f = foot_pos.shape[0], foot_pos.shape[1]
+        rot = foot_rot.reshape(n * f, 4)
+        rel = (ball_pos.unsqueeze(1) - foot_pos).reshape(n * f, 3)
+        r = torch_util.quat_rotate(torch_util.quat_conjugate(rot), rel) - self._kick_box_c
+        # distance from the ball centre to the box (0 inside), minus the ball radius
+        outside = torch.clamp_min(torch.abs(r) - self._kick_box_h, 0.0)
+        gap = torch.linalg.norm(outside, dim=-1) - self._ball_radius
+        return gap.reshape(n, f).min(dim=1).values
+
+    def _swept_foot_box_gap(self, ball_pos):
+        """_foot_box_gap at kick_contact_sweep_n + 1 poses linearly interpolated between the previous control step
+        (foot pos/rot, ball pos) and this one; min over the poses."""
+        char_id = self._get_char_id()
+        pos1 = self._engine.get_body_pos(char_id)[:, self._foot_body_ids, :]
+        rot1 = self._engine.get_body_rot(char_id)[:, self._foot_body_ids, :]
+        pos0, rot0, ball0 = self._prev_foot_pos, self._prev_foot_rot, self._prev_ball_pos
+        # shortest-arc nlerp between the two foot orientations (xyzw)
+        sign = torch.where(torch.sum(rot0 * rot1, dim=-1, keepdim=True) < 0.0, -1.0, 1.0)
+        rot1s = rot1 * sign
+        best = None
+        for i in range(self._kick_contact_sweep_n + 1):
+            t = i / self._kick_contact_sweep_n
+            p = pos0 + t * (pos1 - pos0)
+            q = rot0 + t * (rot1s - rot0)
+            q = q / torch.clamp(torch.linalg.norm(q, dim=-1, keepdim=True), min=1e-8)
+            b = ball0 + t * (ball_pos - ball0)
+            g = self._foot_box_gap(p, q, b)
+            best = g if (best is None) else torch.minimum(best, g)
+        return best
 
     def _cache_aux_reward(self, ball_pos):
         """Environment part of the aux critic stream (Table 3). The AMP style
@@ -3294,11 +3353,14 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         self._done_buf[:] = done
         self._soft_done_buf[:] = soft
         ended = torch.logical_and(done != base_env.DoneFlags.NULL.value, kick_ep)
-        kicked = torch.logical_and(self._ep_min_foot_dist < self._kick_contact_dist,
-                                   self._ep_peak_ball_speed > 1.0)
+        if (self._kick_contact_metric == "foot_box"):
+            near_ep = self._ep_min_foot_dist < self._kick_contact_box_tol
+            kicked = torch.logical_and(self._ep_kick_event, self._ep_peak_ball_speed > 1.0)
+        else:
+            near_ep = self._ep_min_foot_dist < self._kick_contact_dist
+            kicked = torch.logical_and(near_ep, self._ep_peak_ball_speed > 1.0)
         d.add_sum("ep_kicked", torch.logical_and(ended, kicked).float())
-        d.add_sum("ep_foot_contact", torch.logical_and(
-            ended, self._ep_min_foot_dist < self._kick_contact_dist).float())
+        d.add_sum("ep_foot_contact", torch.logical_and(ended, near_ep).float())
         d.add_sum("ep_peak_speed", ended.float() * self._ep_peak_ball_speed)
         d.add_sum("ep_min_foot_dist", ended.float() * self._ep_min_foot_dist)
         d.add_sum("ep_kicked_angle", torch.logical_and(ended, kicked).float() * self._ep_peak_ball_angle)
@@ -3307,6 +3369,7 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         self._ep_peak_ball_speed[ended] = 0.0
         self._ep_peak_ball_angle[ended] = 0.0
         self._ep_min_foot_dist[ended] = 10.0
+        self._ep_kick_event[ended] = False
         d.add_sum("ep_done", ended.float())
 
         # free-return hack probe: robot sits on the respawn spot between a
@@ -5272,6 +5335,7 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         self._ep_peak_ball_speed[env_ids] = 0.0
         self._ep_peak_ball_angle[env_ids] = 0.0
         self._ep_min_foot_dist[env_ids] = 10.0
+        self._ep_kick_event[env_ids] = False
         return
 
     def _reset_kick_prev(self, env_ids, ball_pos):

@@ -1,0 +1,5 @@
+# Versao "Sem variar corpos" (H2, docs/multirobo, etapa 3): igual a Completa, mas so com T1, G1 e T2, sem gerados.
+# A normalizacao da descricao (desc_norm_set) fica a mesma, para mudar uma coisa so.
+base: multirobo_soccer_env.yaml
+set:
+  body_set: data/assets/multirobo/sets/three_robots.json

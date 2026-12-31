@@ -1,0 +1,5 @@
+# Andar com o curriculo completo (exp multirobo/navp13): relogio em 45M, o mesmo da avaliacao, em vez de 15M. Liga no
+# treino a variacao de motor e atraso, os empurroes e metade das partidas em pe. Recompensa, corpos e comandos iguais.
+base: multirobo_nav_real8_env.yaml
+set:
+  curriculum_sample_offset: 45.0e+6

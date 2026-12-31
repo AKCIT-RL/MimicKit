@@ -15,6 +15,8 @@ Mesmos termos e pesos da classe base. O que depende do corpo (comum em envs/mult
                      (k2n_kick_dist) acompanha a ponta do pe. Erro por corpo no log: verr_ (m/s) e yerr_ (rad/s)
   forca do chute     velocidade pedida em m/s, igual para todos; a partida em pe usa a altura do corpo. Por corpo no log:
                      ppay_ (chutes pagos / episodio), pok_ (pagos a ate 0,5 m/s do pedido), perr_ (pico - pedido, m/s)
+  forca em niveis    kick_pow_p_set (desligado): p sorteado de uma lista fixa, e so em episodio que comeca chutando;
+                     andar, e chutar depois de andar, seguem sem forca (gol, como no professor da troca)
 
 reward_body_scale: false (versao "Sem normalizar recompensa", H1) devolve aos numeros da config, que sao os do corpo
 de referencia, so a recompensa: distancia de contato, altura minima, distancia entre os pes e comprimentos do estilo.
@@ -52,6 +54,8 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
         self._mb_stats = torch.zeros([len(self._body_set["bodies"]), 6], device=device, dtype=torch.float)
         # por corpo, no modo andar: passos, soma do erro de velocidade, soma do erro de giro
         self._mb_nav = torch.zeros([len(self._body_set["bodies"]), 3], device=device, dtype=torch.float)
+        p_set = env_config.get("kick_pow_p_set", None)
+        self._kick_pow_p_set = None if p_set is None else torch.tensor(p_set, device=device, dtype=torch.float)
         # por corpo, chute de forca: chutes pagos, dentro da tolerancia, soma do erro com sinal
         self._mb_pow = torch.zeros([len(self._body_set["bodies"]), 3], device=device, dtype=torch.float)
         super().__init__(env_config=env_config, engine_config=engine_config, num_envs=num_envs,
@@ -136,6 +140,31 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
             pos[:, 2] = self._mb_stand_z[sid] + self._ground_z(sid)
             self._engine.set_root_pos(sid, char_id, pos)
             self._reset_char_rigid_body_state(sid)
+        return
+
+    def _resample_kick_pow(self, env_ids, use):
+        super()._resample_kick_pow(env_ids, use)
+        if (self._kick_pow_p_set is not None and self._kick_pow_p_fixed < 0.0):
+            p = self._kick_pow_p_set[torch.randint(len(self._kick_pow_p_set), [len(env_ids)], device=self._device)]
+            self._kick_pow_p[env_ids] = torch.where(use, p, torch.zeros_like(p))
+        return
+
+    def _drop_kick_pow(self, env_ids):
+        if (self._kick_pow_p_set is not None):
+            self._kick_pow_on[env_ids] = False
+            self._kick_pow_p[env_ids] = 0.0
+            self._kick_tgt[env_ids] = self._goal_pos[env_ids]
+            self._kick_tgt_on[env_ids] = False
+        return
+
+    def _reset_nav_mode(self, env_ids):
+        super()._reset_nav_mode(env_ids)
+        self._drop_kick_pow(env_ids[self._nav_mode[env_ids]])
+        return
+
+    def set_nav_mode(self, env_ids, nav):
+        super().set_nav_mode(env_ids, nav)
+        self._drop_kick_pow(env_ids)
         return
 
     def reset_to_spatial_benchmark(self, env_ids, ball_local_xy):

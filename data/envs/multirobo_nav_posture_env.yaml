@@ -1,0 +1,13 @@
+# navp13 com postura (exp multirobo/navp14): o navp13 cumpre comando e queda, mas anda com o tronco a 21-46 graus e os
+# bracos a ~1 rad da pose humana. Liga os dois termos que ja existem, iguais para todo robo. Alvo dos bracos: media dos
+# clipes de andar em angulos canonicos (tools/multirobo/posture.py), 4 juntas por braco. Tronco: so inclinacao para a
+# frente acima de 0,15 (~9 graus).
+base: multirobo_nav_dr_env.yaml
+set:
+  reward_arm_pose_w: -2.0
+  arm_pose_tol: 0.2
+  arm_dof_bodies: [left_shoulder_pitch_link, left_shoulder_roll_link, left_elbow_pitch_link, left_elbow_yaw_link,
+                   right_shoulder_pitch_link, right_shoulder_roll_link, right_elbow_pitch_link, right_elbow_yaw_link]
+  arm_pose_target: [0.06, 0.31, 0.09, -0.58, 0.06, -0.31, -0.09, -0.58]
+  reward_torso_lean_w: -20.0
+  torso_lean_max: 0.15

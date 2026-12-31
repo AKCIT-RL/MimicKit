@@ -1,0 +1,7 @@
+# navp15 com o balanco lateral do tronco cobrado (exp multirobo/navp16): o tronco nao inclina para a frente, balanca
+# de lado a cada passo (7-9 graus em media andando; nos clipes humanos 0,6-2,5). Folga 0,05 = ~3 graus. Mesmo peso do
+# termo da inclinacao para a frente. Igual para todo robo.
+base: multirobo_nav_posture2_env.yaml
+set:
+  reward_torso_side_w: -20.0
+  torso_side_max: 0.05

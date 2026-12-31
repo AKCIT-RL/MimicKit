@@ -41,6 +41,9 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
         self._init_bodies(env_config, num_envs, device)
         self._count_foot_box = bool(env_config.get("kick_count_foot_box", False))
         self._foot_touch = None
+        # inclinacao lateral do tronco (para os dois lados) acima da folga; peso 0 = desligado
+        self._reward_torso_side_w = float(env_config.get("reward_torso_side_w", 0.0))
+        self._torso_side_max = float(env_config.get("torso_side_max", 0.05))
         # por corpo, desde o ultimo log: episodios, quedas, episodios com chute, gols, juntas no limite de
         # torque, passos
         self._mb_stats = torch.zeros([len(self._body_set["bodies"]), 6], device=device, dtype=torch.float)
@@ -150,6 +153,11 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
 
     def _cache_aux_reward(self, ball_pos):
         super()._cache_aux_reward(ball_pos)
+        if (self._reward_torso_side_w != 0.0):
+            root_rot = self._engine.get_root_rot(self._get_char_id())
+            side_r = self._reward_torso_side_w * soccer_util.compute_torso_side_penalty(root_rot, self._torso_side_max)
+            self._aux_reward_buf += side_r
+            self._diag.add_mean("reward_torso_side", side_r)
         if (not self._reward_body_scale):
             return
         feet = self._engine.get_body_pos(self._get_char_id())[:, self._foot_body_ids]

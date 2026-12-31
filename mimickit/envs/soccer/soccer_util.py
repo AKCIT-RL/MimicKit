@@ -420,6 +420,15 @@ def compute_torso_lean_penalty(root_rot, max_lean: float):
 
 
 @torch.jit.script
+def compute_torso_side_penalty(root_rot, max_side: float):
+    # type: (Tensor, float) -> Tensor
+    """Sideways lean of the torso beyond ``max_side``, to either side: the y component of
+    the world vertical in the root frame (xyzw quaternion), about sin(angle)."""
+    side = 2.0 * (root_rot[..., 1] * root_rot[..., 2] + root_rot[..., 3] * root_rot[..., 0])
+    return torch.clamp_min(torch.abs(side) - max_side, 0.0)
+
+
+@torch.jit.script
 def compute_near_ball_scale(root_pos, ball_pos, radius: float, extra: float):
     # type: (Tensor, Tensor, float, float) -> Tensor
     """Penalty multiplier 1 + extra * clamp(1 - d/radius, 0, 1), d = planar distance

@@ -1,0 +1,5 @@
+# Andar sem o termo de estilo (exp multirobo/navp4), como nas duas vezes em que o T1 aprendeu re e lateral (k94n e nave5).
+# Com estilo 0,3 (navp3) re e lateral ficam parados. Sem estilo nada segura os bracos: conferir no video.
+base: multirobo_nav_env.yaml
+set:
+  nav_style_gain: 0.0

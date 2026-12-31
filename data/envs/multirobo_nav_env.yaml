@@ -1,0 +1,23 @@
+# Professor de andar por comando (docs/multirobo/01-plano-alunos.md, etapa 2): a receita nave5 do T1 com todos os corpos.
+# Comandos em m/s e rad/s, os mesmos para todo robo. Os bracos seguem os movimentos de referencia (nav_style_gain),
+# e nao a pose do T1. Parte do professor de chute com a entrada de comando aberta (tools/multirobo/open_cmd_slots.py).
+base: multirobo_soccer_env.yaml
+set:
+  curriculum_sample_offset: 45.0e+6     # estagio 4: DR e empurroes desde o inicio, episodios de 15 s
+  nav_cmd_prob: 1.0
+  nav_switch_prob: 0.0
+  nav_axis_prob: 0.5                    # metade dos comandos em um eixo so: re, lado, frente ou giro
+  nav_axis_all: true
+  nav_still_prob: 0.1
+  nav_cmd_scale: 1.0
+  nav_face_horizon_s: 1.0
+  nav_vx_range: [-0.6, 2.0]
+  nav_vy_range: [-0.5, 0.5]
+  nav_yaw_range: [-1.0, 1.0]
+  nav_resample_s: [2.0, 5.0]
+  nav_vel_filter_s: 0.3
+  nav_lin_sigma: 0.06
+  nav_yaw_sigma: 0.1
+  reward_nav_lin_w: 50.0
+  reward_nav_yaw_w: 35.0
+  nav_style_gain: 0.3

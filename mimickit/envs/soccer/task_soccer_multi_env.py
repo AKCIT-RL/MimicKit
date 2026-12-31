@@ -11,6 +11,8 @@ Mesmos termos e pesos da classe base. O que depende do corpo (comum em envs/mult
   reconstrucao       altura da raiz normalizada pela altura em pe
   contagem de chute  kick_count_foot_box (desligado): o episodio conta como chute se a caixa do pe encostou na bola,
                      nao pela distancia do centro do pe; vale para o log e a trava do curriculo, nao para a recompensa
+  andar              comando em m/s e rad/s, igual para todos; so a distancia que arma a troca chute -> andar
+                     (k2n_kick_dist) acompanha a ponta do pe. Erro por corpo no log: verr_ (m/s) e yerr_ (rad/s)
 
 reward_body_scale: false (versao "Sem normalizar recompensa", H1) devolve aos numeros da config, que sao os do corpo
 de referencia, so a recompensa: distancia de contato, altura minima, distancia entre os pes e comprimentos do estilo.
@@ -42,6 +44,8 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
         # por corpo, desde o ultimo log: episodios, quedas, episodios com chute, gols, juntas no limite de
         # torque, passos
         self._mb_stats = torch.zeros([len(self._body_set["bodies"]), 6], device=device, dtype=torch.float)
+        # por corpo, no modo andar: passos, soma do erro de velocidade, soma do erro de giro
+        self._mb_nav = torch.zeros([len(self._body_set["bodies"]), 3], device=device, dtype=torch.float)
         super().__init__(env_config=env_config, engine_config=engine_config, num_envs=num_envs,
                          device=device, visualize=visualize, record_video=record_video)
         assert self._measurable_obs, "a descricao do corpo entra na obs mensuravel"
@@ -77,7 +81,9 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
         self._mb_stand_z = self._mb_pick([b["stand_height"] for b in bodies])
         self._mb_stand_ratio = self._mb_stand_z / ref["stand_height"]
         self._ref_kick_contact = (self._kick_contact_dist, self._kick_contact_min_height)
-        self._kick_contact_dist = self._kick_contact_dist + self._mb_pick([toe(b) - toe(ref) for b in bodies])
+        toe_extra = self._mb_pick([toe(b) - toe(ref) for b in bodies])
+        self._kick_contact_dist = self._kick_contact_dist + toe_extra
+        self._k2n_kick_dist = self._k2n_kick_dist + toe_extra
         self._kick_contact_min_height = self._kick_contact_min_height * self._mb_stand_ratio
         self._foot_out_sign = torch.tensor([1.0 if "left" in b else -1.0 for b in self._kick_feet_bodies],
                                            device=self._device)
@@ -155,6 +161,14 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
         self._diag.add_mean("reward_foot_proximity", fix)       # soma ao valor da classe base
         return
 
+    def _cache_nav_reward(self):
+        super()._cache_nav_reward()
+        if (self._nav_vel_filter_s > 0.0):      # o erro que a recompensa ve: velocidade filtrada
+            err = self._nav_cmd - self._nav_vel_filt
+            row = torch.stack([torch.ones_like(err[:, 0]), torch.linalg.norm(err[:, 0:2], dim=-1), torch.abs(err[:, 2])], dim=-1)
+            self._mb_nav.index_add_(0, self._env_body, row * self._nav_mode.unsqueeze(-1))
+        return
+
     # ------------------------------------------------------------------ por corpo
 
     def _record_prev_states(self):
@@ -203,6 +217,13 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
         return {b["name"]: (r[0], r[1] / e, r[2] / e, r[3] / e, r[4] / max(r[5], 1.0))
                 for b, r, e in zip(self._body_set["bodies"], st, ep)}
 
+    def pop_nav_stats(self):
+        """{corpo: (erro medio de velocidade, erro medio de giro)} no modo andar desde a ultima chamada; so corpos
+        que andaram."""
+        st = self._mb_nav.cpu().numpy().astype(np.float64)
+        self._mb_nav.zero_()
+        return {b["name"]: (r[1] / r[0], r[2] / r[0]) for b, r in zip(self._body_set["bodies"], st) if r[0] > 0.0}
+
     def record_diagnostics(self):
         diags = super().record_diagnostics()
         stats = self.pop_body_stats()
@@ -215,4 +236,14 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
             rows = np.array([stats[n][1:] for n in generated])
             diags.update({k + "gen": v for k, v in zip(keys, rows.mean(axis=0))})
             diags["fall_gen_worst"], diags["kicked_gen_worst"] = rows[:, 0].max(), rows[:, 1].min()
+        if (self._nav_active()):
+            nav = self.pop_nav_stats()      # as chaves saem sempre: o log tem colunas fixas
+            zero = (0.0, 0.0)
+            for name in stats:
+                if (name not in generated):
+                    diags["verr_" + name], diags["yerr_" + name] = nav.get(name, zero)
+            if (generated):
+                rows = np.array([nav.get(n, zero) for n in generated])
+                diags["verr_gen"], diags["yerr_gen"] = rows.mean(axis=0)
+                diags["verr_gen_worst"], diags["yerr_gen_worst"] = rows.max(axis=0)
         return diags

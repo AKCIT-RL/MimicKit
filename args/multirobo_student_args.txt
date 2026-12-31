@@ -1,0 +1,11 @@
+# Aluno de um robo (docs/multirobo/01-plano-alunos.md, etapa 4). Mesma receita para T1, G1 e T2; so muda o --body_set.
+# MR_ENTRY=../tools/multirobo/distill.py tools/multirobo/train.sh <run> args/multirobo_student_args.txt --body_set data/assets/multirobo/sets/<robo>_only.json
+--start output_lab/switchp/model.pt
+--nav_teacher output_lab/navp16/model.pt
+--kick_teacher output_lab/kickp_full_open/model.pt
+--switch_teacher output_lab/switchp/model.pt
+--env_run output_lab/navp16
+--beta 0.1
+--num_envs 2048
+--horizon 32
+--max_samples 20000000

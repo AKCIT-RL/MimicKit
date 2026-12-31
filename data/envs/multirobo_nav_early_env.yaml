@@ -1,0 +1,6 @@
+# Andar sem estilo com o curriculo desde o inicio (exp multirobo/navp6), como no k94n e no nave5 do T1, os dois treinos
+# que aprenderam re e lateral: sem partida parada ate 20M e sem DR de motor/atraso e empurroes ate 30M.
+# Os episodios comecam dentro de um movimento de referencia (chute ate 10M, todos os clipes a partir de 15M).
+base: multirobo_nav_nostyle_env.yaml
+set:
+  curriculum_sample_offset: 0.0

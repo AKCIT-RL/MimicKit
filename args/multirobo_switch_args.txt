@@ -1,9 +1,9 @@
 # Professor da troca andar->chutar, todos os corpos (docs/multirobo/01-plano-alunos.md, etapa 3).
 # MR_ENTRY=../tools/multirobo/distill.py tools/multirobo/train.sh <run> args/multirobo_switch_args.txt
 --start output_lab/kickp_full_open/model.pt
---nav_teacher output_lab/navp15/model.pt
+--nav_teacher output_lab/navp16/model.pt
 --kick_teacher output_lab/kickp_full_open/model.pt
---env_run output_lab/navp15
+--env_run output_lab/navp16
 --body_set data/body_sets/mix3_real8.json
 --num_envs 2048
 --horizon 32

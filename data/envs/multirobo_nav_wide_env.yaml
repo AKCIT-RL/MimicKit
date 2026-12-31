@@ -1,0 +1,5 @@
+# Primeira fase do professor de andar (exp multirobo/navp2): recompensa de velocidade larga, para sair do parado.
+# Com 0,06 (navp) quem esta parado e recebe 1 m/s ganha ~0 e nao tem gradiente; com 0,5 ganha 0,14 e melhora a cada passo.
+base: multirobo_nav_env.yaml
+set:
+  nav_lin_sigma: 0.5

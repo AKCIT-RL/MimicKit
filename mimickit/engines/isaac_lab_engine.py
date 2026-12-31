@@ -1182,10 +1182,32 @@ class IsaacLabEngine(engine.Engine):
 
         regex = OBJ_PATH_TEMPLATE.format(".*", obj_id)
         multi_obj_cfg = ArticulationCfg(prim_path=regex, spawn=None, actuators={"actuators": actuator_cfg})
+        joint_pos = self._nonzero_start_joint_pos(OBJ_PATH_TEMPLATE.format(0, obj_id))
+        if (joint_pos):
+            multi_obj_cfg.init_state.joint_pos = joint_pos
         multi_obj_prim = Articulation(multi_obj_cfg)
 
         return multi_obj_prim
     
+    def _nonzero_start_joint_pos(self, prim_path):
+        """Isaac Lab refuses to start when the default pose (all zeros) breaks a joint limit of env 0, as in the
+        T2 shoulders. Returns every joint at zero clamped to its limits, or None when zero is already valid.
+        Only that start-up check uses it: the envs write their own pose on reset."""
+        import omni.usd
+        from pxr import Usd, UsdPhysics
+
+        root = omni.usd.get_context().get_stage().GetPrimAtPath(prim_path)
+        margin = 1e-3
+        joint_pos = {}
+        for prim in Usd.PrimRange(root, Usd.TraverseInstanceProxies()):
+            if (prim.IsA(UsdPhysics.RevoluteJoint)):
+                joint = UsdPhysics.RevoluteJoint(prim)
+                low = np.radians(joint.GetLowerLimitAttr().Get())
+                high = np.radians(joint.GetUpperLimitAttr().Get())
+                pos = low + margin if low > 0.0 else (high - margin if high < 0.0 else 0.0)
+                joint_pos[prim.GetName()] = float(pos)
+        return joint_pos if any(joint_pos.values()) else None
+
     def _clone_obj_prim(self, source_env_id, obj_id, clone_env_ids):
         clone_paths = []
         clone_positions = []

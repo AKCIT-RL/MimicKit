@@ -1,0 +1,12 @@
+--num_envs 2048
+--visualize false
+
+--engine_config data/engines/isaac_lab_engine_flat_field_sim240.yaml
+--env_config data/envs/multirobo_nav_prog_env.yaml
+--agent_config data/agents/multirobo_soccer_resume_agent.yaml
+
+--logger txt
+--save_int_models true
+--max_samples 150000000
+
+--model_file output_lab/navp7/model.pt

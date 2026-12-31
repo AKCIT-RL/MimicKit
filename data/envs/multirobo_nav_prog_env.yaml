@@ -1,0 +1,5 @@
+# navp7 mais o termo de progresso (exp multirobo/navp8): paga em linha reta pela parte da velocidade pedida ja
+# alcancada, zero para quem fica parado. Com a gaussiana de 0,06, os primeiros cm/s de lado quase nao pagam.
+base: multirobo_nav_motion_env.yaml
+set:
+  reward_nav_prog_w: 50.0

@@ -208,6 +208,14 @@ class NavTask(Task):
         env._record_reset_prev_states(env_ids)
         return
 
+    @staticmethod
+    def _nav_progress(cmd, vel):
+        """Share of the commanded planar speed reached along the commanded direction, in [0, 1]: linear from
+        standing still (0), where the Gaussian of the error is flat. Stop commands (|cmd| <= 0.05 m/s) give 0."""
+        c2 = torch.sum(torch.square(cmd), dim=-1)
+        share = torch.sum(cmd * vel, dim=-1) / torch.clamp(c2, min=1e-6)
+        return torch.where(c2 > 0.05 ** 2, torch.clamp(share, 0.0, 1.0), torch.zeros_like(share))
+
     def _cache_nav_reward(self):
         """Velocity tracking reward of nav episodes (heading-frame planar
         velocity and yaw rate); replaces the kick task reward there."""
@@ -231,6 +239,10 @@ class NavTask(Task):
         lin_r = torch.exp(-lin_err2 / env._nav_lin_sigma)
         yaw_r = torch.exp(-torch.square(yaw_err) / env._nav_yaw_sigma)
         nav_r = env._reward_nav_lin_w * lin_r + env._reward_nav_yaw_w * yaw_r
+        if (env._reward_nav_prog_w > 0.0):
+            prog_r = self._nav_progress(env._nav_cmd[:, 0:2], v_local)
+            nav_r = nav_r + env._reward_nav_prog_w * prog_r
+            env._diag.add_mean("reward_nav_prog", env._nav_mode.float() * env._reward_nav_prog_w * prog_r)
         # stop-command penalty; always computed so the raw value reaches the diag log at weight 0
         still_pen = env._stop_task.penalty(char_id, raw_v_local)
         nav_r = nav_r + env._reward_still_w * still_pen

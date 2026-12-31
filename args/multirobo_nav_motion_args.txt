@@ -9,4 +9,4 @@
 --save_int_models true
 --max_samples 150000000
 
---model_file output_lab/navp2/model.pt
+--model_file output_lab/navp6/model.pt

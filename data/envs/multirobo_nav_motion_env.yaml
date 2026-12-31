@@ -1,5 +1,8 @@
 # Andar sem estilo, com o primeiro comando igual a velocidade do clipe de partida (exp multirobo/navp7): o episodio
-# comeca ja fazendo o que se pede, inclusive de re e de lado. Metade parte em pe, com comando sorteado.
+# comeca ja fazendo o que se pede, inclusive de re e de lado. O relogio comeca em 15M e para em 20M (a porta seguinte
+# pede chutes): todos os clipes, episodio de 15 s, sem partida em pe, sem DR de motor/atraso e sem empurrao.
 base: multirobo_nav_nostyle_env.yaml
 set:
   nav_cmd_motion_prob: 1.0
+  curriculum_sample_offset: 15.0e+6
+  motion_file: data/datasets/dataset_multirobo_t1_nav.yaml

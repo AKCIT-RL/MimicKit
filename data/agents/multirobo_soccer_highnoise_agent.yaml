@@ -1,0 +1,5 @@
+# Volta o ruido de acao a 0,15 ao partir de um checkpoint treinado com 0,05 (exp multirobo/powp_mid e powp_weak): o desvio
+# vem salvo no checkpoint, e mudar a forca do chute precisa de mais exploracao.
+base: multirobo_soccer_resume_agent.yaml
+set:
+  action_std_override: 0.15

@@ -3,7 +3,7 @@
 --nav_teacher output_lab/navp16/model.pt
 --kick_teacher output_lab/kickp_full_open/model.pt
 --switch_teacher output_lab/switchp/model.pt
---pow_teachers output_lab/powp_weak/model.pt output_lab/powp_mid/model.pt output_lab/powp_strong/model.pt
+--pow_teachers output_lab/powp_weak2/model.pt output_lab/powp_mid2/model.pt output_lab/powp_strong2/model.pt
 --env_run output_lab/navp16
 --beta 0.1
 --num_envs 2048

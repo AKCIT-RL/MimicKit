@@ -3,10 +3,10 @@
 
 --engine_config data/engines/isaac_lab_engine_flat_field_sim240.yaml
 --env_config data/envs/multirobo_pow_weak_env.yaml
---agent_config data/agents/multirobo_soccer_resume_agent.yaml
+--agent_config data/agents/multirobo_soccer_highnoise_agent.yaml
 
 --logger txt
 --save_int_models true
 --max_samples 25000000
 
---model_file output_lab/powp_mid/model.pt
+--model_file output_lab/powp_mid2/model.pt

@@ -1,0 +1,6 @@
+# Retomada com menos ruido de acao (exp multirobo/navp12): 0,15 -> 0,05. Com 0,15 a politica aprende a compensar o
+# proprio ruido: sem ele (como no robo) anda rapido demais para a frente e encurta o passo de lado. O desvio e um
+# parametro salvo no checkpoint, entao so action_std_override o troca.
+base: multirobo_soccer_resume_agent.yaml
+set:
+  action_std_override: 0.05

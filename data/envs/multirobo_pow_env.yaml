@@ -1,0 +1,28 @@
+# Chute com forca controlada, um professor por nivel (docs/multirobo/01-plano-alunos.md, etapa 6). Receita do T1
+# (mcwamp_t1_soccer_kpf6p_env): pagamento unico pela velocidade de saida da bola e pela direcao do alvo.
+# kick_pow_p_slot4 fica desligado: aqui a coluna 2 nao satura, e o espelhamento troca o sinal da coluna 4.
+# Cada nivel e um arquivo que so fixa p: velocidade pedida = 0,8 + p (5,5 - 0,8) m/s.
+base: multirobo_soccer_resume_env.yaml
+set:
+  curriculum_sample_offset: 45000000        # curriculo completo desde o inicio, como no navp16
+  body_set: data/body_sets/mix3_real8.json
+  kick_tgt_prob: 1.0
+  kick_tgt_ang_deg: 60.0
+  kick_tgt_dist: [3.0, 10.0]
+  kick_still_speed: 0.5
+  kick_pow_enable: true
+  kick_pow_vmin: 0.8
+  kick_pow_vmax: 5.5
+  kick_pow_window_steps: 6
+  kick_pow_sigma_a: 0.15
+  kick_pow_sigma_b: 0.05
+  kick_pow_tail_w: 0.5
+  kick_pow_tail_s: 2.0
+  kick_pow_dir_sigma_deg: 10.0
+  kick_pow_mask_dir: true
+  kick_pow_retouch_s: 1.5
+  kick_pow_end_s: 1.0
+  kick_pow_bench_start_prob: 0.5
+  reward_kick_pow_speed_w: 1500.0
+  reward_kick_pow_dir_w: 500.0
+  reward_kick_pow_retouch_w: -500.0

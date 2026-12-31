@@ -1,0 +1,5 @@
+# Forca: pedido fixo de 1,25 m/s.
+base: multirobo_pow_env.yaml
+set:
+  kick_pow_p_lo: 0.095745
+  kick_pow_p_hi: 0.095745

@@ -13,6 +13,8 @@ Mesmos termos e pesos da classe base. O que depende do corpo (comum em envs/mult
                      nao pela distancia do centro do pe; vale para o log e a trava do curriculo, nao para a recompensa
   andar              comando em m/s e rad/s, igual para todos; so a distancia que arma a troca chute -> andar
                      (k2n_kick_dist) acompanha a ponta do pe. Erro por corpo no log: verr_ (m/s) e yerr_ (rad/s)
+  forca do chute     velocidade pedida em m/s, igual para todos; a partida em pe usa a altura do corpo. Por corpo no log:
+                     ppay_ (chutes pagos / episodio), pok_ (pagos a ate 0,5 m/s do pedido), perr_ (pico - pedido, m/s)
 
 reward_body_scale: false (versao "Sem normalizar recompensa", H1) devolve aos numeros da config, que sao os do corpo
 de referencia, so a recompensa: distancia de contato, altura minima, distancia entre os pes e comprimentos do estilo.
@@ -33,6 +35,7 @@ import envs.soccer.task_soccer_env as task_soccer_env
 
 RECON_HEIGHT_DIM = 7            # [bola 4 | velocidade da base 3 | altura | ...], ver _compute_recon_tar
 STAND_Z_MARK = -1000.0
+POW_TOL = 0.5                   # m/s, a tolerancia da porta de forca
 
 
 class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEnv):
@@ -49,11 +52,13 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
         self._mb_stats = torch.zeros([len(self._body_set["bodies"]), 6], device=device, dtype=torch.float)
         # por corpo, no modo andar: passos, soma do erro de velocidade, soma do erro de giro
         self._mb_nav = torch.zeros([len(self._body_set["bodies"]), 3], device=device, dtype=torch.float)
+        # por corpo, chute de forca: chutes pagos, dentro da tolerancia, soma do erro com sinal
+        self._mb_pow = torch.zeros([len(self._body_set["bodies"]), 3], device=device, dtype=torch.float)
         super().__init__(env_config=env_config, engine_config=engine_config, num_envs=num_envs,
                          device=device, visualize=visualize, record_video=record_video)
         assert self._measurable_obs, "a descricao do corpo entra na obs mensuravel"
-        assert self._getup is None and not self._gait_terms_on and not self._kick_pow_enable, \
-            "getup, termos de marcha e chute de potencia nao suportam varios corpos"
+        # os cantos do pe dos termos de marcha sao do T1; na forca eles so alimentam diagnosticos de peso 0
+        assert self._getup is None and not self._gait_terms_on, "getup e termos de marcha nao suportam varios corpos"
         assert self._cow_prob == 0.0 and self._cow2_stage == 0, "cow nao suporta varios corpos"
         return
 
@@ -114,6 +119,25 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
             self._engine.set_root_pos(sid, char_id, pos)
         return
 
+    def _kick_pow_bench_start(self, env_ids):
+        # mesma marca de _reset_char_placement; a tarefa ja calculou os corpos com a altura marcada, entao refaz
+        orig = self._stand_start_root_z
+        self._stand_start_root_z = STAND_Z_MARK
+        try:
+            super()._kick_pow_bench_start(env_ids)
+        finally:
+            self._stand_start_root_z = orig
+        char_id = self._get_char_id()
+        pos = self._engine.get_root_pos(char_id)[env_ids]
+        stand = pos[:, 2] < 0.5 * STAND_Z_MARK
+        sid = env_ids[stand]
+        if (len(sid) > 0):
+            pos = pos[stand].clone()
+            pos[:, 2] = self._mb_stand_z[sid] + self._ground_z(sid)
+            self._engine.set_root_pos(sid, char_id, pos)
+            self._reset_char_rigid_body_state(sid)
+        return
+
     def reset_to_spatial_benchmark(self, env_ids, ball_local_xy):
         # a classe base usa uma altura em pe unica: um grupo de envs por corpo, com a altura dele
         orig = self._stand_start_root_z
@@ -142,6 +166,18 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
     # ---------------------------------------------------------------- recompensa
 
     def _cache_task_reward(self, ball_pos, ball_vel, rolling):
+        if (not self._kick_pow_enable):
+            return self._cache_task_reward_scaled(ball_pos, ball_vel, rolling)
+        paid = self._kick_pow_paid.clone()
+        self._cache_task_reward_scaled(ball_pos, ball_vel, rolling)
+        new = (self._kick_pow_paid & ~paid).float()
+        v0 = soccer_util.kick_pow_target_speed(self._kick_pow_p, self._kick_pow_vmin, self._kick_pow_vmax)
+        err = self._kick_pow_peak - v0
+        self._mb_pow.index_add_(0, self._env_body, torch.stack(
+            [new, new * (torch.abs(err) <= POW_TOL), new * err], dim=-1))
+        return
+
+    def _cache_task_reward_scaled(self, ball_pos, ball_vel, rolling):
         if (self._reward_body_scale):
             return super()._cache_task_reward(ball_pos, ball_vel, rolling)
         own = (self._kick_contact_dist, self._kick_contact_min_height)
@@ -240,6 +276,12 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
         self._mb_nav.zero_()
         return {b["name"]: (r[1] / r[0], r[2] / r[0]) for b, r in zip(bodies, st) if r[0] > 0.0}
 
+    def pop_pow_stats(self):
+        """{corpo: (chutes pagos, fracao deles dentro da tolerancia, erro medio com sinal)} desde a ultima chamada."""
+        bodies, st = self._sum_copies(self._mb_pow)
+        self._mb_pow.zero_()
+        return {b["name"]: (r[0], r[1] / max(r[0], 1.0), r[2] / max(r[0], 1.0)) for b, r in zip(bodies, st)}
+
     def record_diagnostics(self):
         diags = super().record_diagnostics()
         stats = self.pop_body_stats()
@@ -252,6 +294,11 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
             rows = np.array([stats[n][1:] for n in generated])
             diags.update({k + "gen": v for k, v in zip(keys, rows.mean(axis=0))})
             diags["fall_gen_worst"], diags["kicked_gen_worst"] = rows[:, 0].max(), rows[:, 1].min()
+        if (self._kick_pow_enable):
+            for name, (n, ok, err) in self.pop_pow_stats().items():
+                if (name not in generated):
+                    diags["ppay_" + name] = n / max(stats[name][0], 1.0)
+                    diags["pok_" + name], diags["perr_" + name] = ok, err
         if (self._nav_active()):
             nav = self.pop_nav_stats()      # as chaves saem sempre: o log tem colunas fixas
             zero = (0.0, 0.0)

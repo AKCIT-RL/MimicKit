@@ -23,8 +23,26 @@ DESC_CLIP = 3.0
 
 
 def load_body_set(path):
+    """Conjunto de corpos. Um arquivo com "base_set" e "repeat" ({nome: vezes no total}) repete corpos de outro
+    conjunto, para dar mais ambientes a eles; as copias vao para o fim e os primeiros indices nao mudam."""
     with open(path) as f:
-        return json.load(f)
+        out = json.load(f)
+    if ("base_set" in out):
+        repeat = out["repeat"]
+        out = load_body_set(out["base_set"])
+        by_name = {b["name"]: b for b in out["bodies"]}
+        for k in range(1, max(repeat.values())):
+            out["bodies"] = out["bodies"] + [by_name[n] for n, times in repeat.items() if k < times]
+    return out
+
+
+def unique_bodies(bodies):
+    """(corpos sem as copias, indice de cada corpo nessa lista)."""
+    names = list(dict.fromkeys(b["name"] for b in bodies))
+    first = {}
+    for b in bodies:
+        first.setdefault(b["name"], b)
+    return [first[n] for n in names], np.array([names.index(b["name"]) for b in bodies])
 
 
 def read_action_range(path, joint_names):
@@ -145,7 +163,7 @@ class MultiBodyMixin:
         if (not out_dir):
             return
         if (self._trace is None):
-            bodies = self._body_set["bodies"]
+            bodies = unique_bodies(self._body_set["bodies"])[0]     # um video por corpo; as copias ficam no fim
             self._trace = state_trace.StateTrace(out_dir, [b["name"] for b in bodies],
                                                  [b["char_file"] for b in bodies], self._engine.get_timestep())
         if (mode == base_env.EnvMode.TEST):

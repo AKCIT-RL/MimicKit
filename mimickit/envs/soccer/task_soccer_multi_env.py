@@ -208,21 +208,29 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
         self._mb_stats.index_add_(0, self._env_body, row)
         return
 
+    def _sum_copies(self, table):
+        """(corpos sem copias, linhas de table somadas entre as copias do mesmo corpo)."""
+        bodies, idx = multi_body.unique_bodies(self._body_set["bodies"])
+        rows = table.cpu().numpy().astype(np.float64)
+        out = np.zeros([len(bodies), rows.shape[1]])
+        np.add.at(out, idx, rows)
+        return bodies, out
+
     def pop_body_stats(self):
         """{corpo: (episodios, quedas/episodio, chutes/episodio, gols/episodio, fracao das juntas no limite de
         torque)} desde a ultima chamada."""
-        st = self._mb_stats.cpu().numpy().astype(np.float64)
+        bodies, st = self._sum_copies(self._mb_stats)
         self._mb_stats.zero_()
         ep = np.maximum(st[:, 0], 1.0)
         return {b["name"]: (r[0], r[1] / e, r[2] / e, r[3] / e, r[4] / max(r[5], 1.0))
-                for b, r, e in zip(self._body_set["bodies"], st, ep)}
+                for b, r, e in zip(bodies, st, ep)}
 
     def pop_nav_stats(self):
         """{corpo: (erro medio de velocidade, erro medio de giro)} no modo andar desde a ultima chamada; so corpos
         que andaram."""
-        st = self._mb_nav.cpu().numpy().astype(np.float64)
+        bodies, st = self._sum_copies(self._mb_nav)
         self._mb_nav.zero_()
-        return {b["name"]: (r[1] / r[0], r[2] / r[0]) for b, r in zip(self._body_set["bodies"], st) if r[0] > 0.0}
+        return {b["name"]: (r[1] / r[0], r[2] / r[0]) for b, r in zip(bodies, st) if r[0] > 0.0}
 
     def record_diagnostics(self):
         diags = super().record_diagnostics()

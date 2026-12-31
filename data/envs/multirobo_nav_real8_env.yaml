@@ -1,0 +1,5 @@
+# navp9/navp10 com mais ambientes para os robos reais (exp multirobo/navp11): T1, G1 e T2 passam de 1 para 8 copias cada
+# (32 -> ~193 ambientes por robo em 2048); os 61 corpos gerados seguem com uma. Recompensa sem mudanca.
+base: multirobo_nav_yawprog_env.yaml
+set:
+  body_set: data/body_sets/mix3_real8.json

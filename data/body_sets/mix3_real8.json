@@ -1,0 +1,8 @@
+{
+  "base_set": "data/assets/multirobo/sets/mix3_train.json",
+  "repeat": {
+    "t1": 8,
+    "g1": 8,
+    "t2": 8
+  }
+}

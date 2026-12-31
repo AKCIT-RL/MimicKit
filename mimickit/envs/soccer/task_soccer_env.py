@@ -112,6 +112,9 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         # axis commands also forward and pure yaw (4 axes instead of back/lateral): fast forward and in-place
         # turns are as rare in the uniform draw (u2/u3 students: fast_2.0 0.31, turn_right 0.21 vs nave5 0.10).
         self._nav_axis_all = bool(env_config.get("nav_axis_all", False))
+        # fraction of nav episodes whose FIRST command is the start clip's own velocity (heading frame, clamped to the
+        # command ranges): the episode begins already doing what is asked, backward and sideways included. 0 = off.
+        self._nav_cmd_motion_prob = float(env_config.get("nav_cmd_motion_prob", 0.0))
         self._nav_style_gain = float(env_config.get("nav_style_gain", 1.0))
         self._reward_nav_lin_w = float(env_config.get("reward_nav_lin_w", 0.0))
         self._reward_nav_yaw_w = float(env_config.get("reward_nav_yaw_w", 0.0))

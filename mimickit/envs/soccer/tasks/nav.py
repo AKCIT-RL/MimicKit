@@ -67,6 +67,23 @@ class NavTask(Task):
         if (len(nav_ids) > 0):
             env._reset_ball(nav_ids, near=False)
             env._resample_nav_cmd(nav_ids)
+            if (env._nav_cmd_motion_prob > 0.0 and env._nav_force is None and env._nav_fixed_cmd is None):
+                self._nav_cmd_from_motion(nav_ids)
+        return
+
+    def _nav_cmd_from_motion(self, env_ids):
+        """With prob nav_cmd_motion_prob the command just drawn becomes the root velocity the robot starts with
+        (from the reference clip); starts that are nearly still keep the drawn command."""
+        env = self._env
+        char_id = env._get_char_id()
+        heading_inv = torch_util.calc_heading_quat_inv(env._engine.get_root_rot(char_id)[env_ids])
+        v = torch_util.quat_rotate(heading_inv, env._engine.get_root_vel(char_id)[env_ids])[:, 0:2]
+        wz = env._engine.get_root_ang_vel(char_id)[env_ids, 2]
+        cmd = torch.stack([v[:, 0].clamp(*env._nav_vx_range), v[:, 1].clamp(*env._nav_vy_range),
+                           wz.clamp(*env._nav_yaw_range)], dim=-1)
+        moving = (torch.linalg.norm(v, dim=-1) > 0.15) | (wz.abs() > 0.3)
+        take = moving & (torch.rand([len(env_ids)], device=env._device) < env._nav_cmd_motion_prob)
+        env._nav_cmd[env_ids[take]] = cmd[take]
         return
 
     def _resample_nav_cmd(self, env_ids):

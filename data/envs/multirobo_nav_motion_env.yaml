@@ -1,0 +1,5 @@
+# Andar sem estilo, com o primeiro comando igual a velocidade do clipe de partida (exp multirobo/navp7): o episodio
+# comeca ja fazendo o que se pede, inclusive de re e de lado. Metade parte em pe, com comando sorteado.
+base: multirobo_nav_nostyle_env.yaml
+set:
+  nav_cmd_motion_prob: 1.0

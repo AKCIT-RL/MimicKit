@@ -1,0 +1,5 @@
+# Recompensa de velocidade larga e sem o termo de estilo ao andar (exp multirobo/navp5).
+# navp2 (larga, estilo 0,3): anda para frente, re e lateral parados. navp4 (estreita, estilo 0): volta a ficar em pe parado.
+base: multirobo_nav_wide_env.yaml
+set:
+  nav_style_gain: 0.0

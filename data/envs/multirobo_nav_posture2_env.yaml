@@ -1,0 +1,5 @@
+# navp14 com o tronco cobrado mais cedo (exp multirobo/navp15): com 0,15 a politica para na borda da tolerancia (~8,6 graus)
+# e o G1 passa do limite de postura por ate 0,3 grau. 0,10 = ~5,7 graus. Igual para todo robo.
+base: multirobo_nav_posture_env.yaml
+set:
+  torso_lean_max: 0.10

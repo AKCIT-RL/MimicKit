@@ -120,6 +120,8 @@ class TaskSoccerEnv(smp_env.SMPEnv):
         self._reward_nav_yaw_w = float(env_config.get("reward_nav_yaw_w", 0.0))
         # linear reward for the share of the commanded planar speed reached (nav.py::_nav_progress); off by default
         self._reward_nav_prog_w = float(env_config.get("reward_nav_prog_w", 0.0))
+        # same term for the commanded yaw rate; off by default
+        self._reward_nav_yaw_prog_w = float(env_config.get("reward_nav_yaw_prog_w", 0.0))
         self._nav_lin_sigma = float(env_config.get("nav_lin_sigma", 0.25))
         self._nav_yaw_sigma = float(env_config.get("nav_yaw_sigma", 0.25))
         # low-pass (EMA, time constant in s) of the tracked velocity; 0 = raw.

@@ -243,6 +243,10 @@ class NavTask(Task):
             prog_r = self._nav_progress(env._nav_cmd[:, 0:2], v_local)
             nav_r = nav_r + env._reward_nav_prog_w * prog_r
             env._diag.add_mean("reward_nav_prog", env._nav_mode.float() * env._reward_nav_prog_w * prog_r)
+        if (env._reward_nav_yaw_prog_w > 0.0):
+            yaw_prog_r = self._nav_progress(env._nav_cmd[:, 2:3], wz.unsqueeze(-1))
+            nav_r = nav_r + env._reward_nav_yaw_prog_w * yaw_prog_r
+            env._diag.add_mean("reward_nav_yaw_prog", env._nav_mode.float() * env._reward_nav_yaw_prog_w * yaw_prog_r)
         # stop-command penalty; always computed so the raw value reaches the diag log at weight 0
         still_pen = env._stop_task.penalty(char_id, raw_v_local)
         nav_r = nav_r + env._reward_still_w * still_pen

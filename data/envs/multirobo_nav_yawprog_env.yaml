@@ -1,0 +1,5 @@
+# navp8 mais o termo de progresso tambem no giro (exp multirobo/navp9): paga em linha reta pela parte do giro pedido ja
+# alcancada. No navp8 o termo de velocidade destravou re e lado nos tres robos; o giro, sem termo igual, ficou em metade.
+base: multirobo_nav_prog_env.yaml
+set:
+  reward_nav_yaw_prog_w: 35.0

@@ -80,6 +80,8 @@ class IsaacLabEngine(engine.Engine):
         self._physx_capacity = {k: int(config[k]) for k in ("gpu_found_lost_pairs_capacity",
                                                             "gpu_found_lost_aggregate_pairs_capacity",
                                                             "gpu_total_aggregate_pairs_capacity") if k in config}
+        # iteracoes do solver do PhysX (posicao, velocidade); chave ausente = como antes (maximo 4 e 0)
+        self._solver_iterations = config.get("solver_iterations", None)
         self._create_simulator(sim_timestep, visualize, record_video)
 
         self._env_spacing = config["env_spacing"]
@@ -928,6 +930,10 @@ class IsaacLabEngine(engine.Engine):
         sim_cfg.physx.bounce_threshold_velocity = 0.2
         sim_cfg.physx.max_position_iteration_count = 4
         sim_cfg.physx.max_velocity_iteration_count = 0
+        if (self._solver_iterations is not None):
+            pos_it, vel_it = [int(v) for v in self._solver_iterations]
+            sim_cfg.physx.min_position_iteration_count = sim_cfg.physx.max_position_iteration_count = pos_it
+            sim_cfg.physx.min_velocity_iteration_count = sim_cfg.physx.max_velocity_iteration_count = vel_it
         sim_cfg.physx.gpu_max_rigid_contact_count = 8 * 1024 * 1024
         for key, val in self._physx_capacity.items():
             setattr(sim_cfg.physx, key, val)

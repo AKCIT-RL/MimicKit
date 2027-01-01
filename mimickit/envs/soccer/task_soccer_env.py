@@ -442,6 +442,15 @@ class TaskSoccerEnv(smp_env.SMPEnv):
             self._rand_ball_mass_scale = [float(mass_kg[0]) / default_kg, float(mass_kg[1]) / default_kg]
         self._rand_ball_friction = list(env_config.get("rand_ball_friction", [0.2, 1.2]))
         self._rand_ball_restitution = list(env_config.get("rand_ball_restitution", [0.1, 0.9]))
+        # contato macio da bola (mola-amortecedor do PhysX) numa fracao dos envs; 0 = desligado.
+        # RNG proprio: nao muda a ordem dos sorteios do env. Vale desde o inicio do run (sem portao de DR).
+        self._ball_compliant_prob = float(env_config.get("ball_compliant_prob", 0.0))
+        self._ball_compliant_stiffness = list(env_config.get("ball_compliant_stiffness", [1e3, 1e5]))  # N/m, log
+        self._ball_compliant_zeta = list(env_config.get("ball_compliant_damping_ratio", [0.5, 1.5]))
+        self._ball_compliant_friction = {}  # env -> atrito gravado no material (so os envs macios)
+        if (self._ball_compliant_prob > 0.0):
+            assert self._rand_ball_props, "ball_compliant_prob precisa de rand_ball_props"
+            self._ball_compliant_rng = np.random.RandomState((int(np.random.get_state()[1][0]) + 7) % (2 ** 32))
 
         self._rand_char_props = bool(env_config.get("rand_char_props", False))
         self._rand_char_friction = list(env_config.get("rand_char_friction", [0.1, 2.0]))
@@ -1299,6 +1308,7 @@ class TaskSoccerEnv(smp_env.SMPEnv):
             friction = np.random.uniform(self._rand_ball_friction[0], self._rand_ball_friction[1])
             restitution = np.random.uniform(self._rand_ball_restitution[0],
                                             self._rand_ball_restitution[1])
+            friction = self._ball_compliant_friction.get(env_id, friction)
             self._ball_friction_samples.append(friction)
             mass_scale = np.random.uniform(self._rand_ball_mass_scale[0],
                                            self._rand_ball_mass_scale[1])
@@ -1360,7 +1370,21 @@ class TaskSoccerEnv(smp_env.SMPEnv):
                                           start_pos=start_pos,
                                           start_rot=start_rot,
                                           color=[0.9, 0.9, 0.9])
+        if (self._ball_compliant_prob > 0.0):
+            self._set_ball_compliance(env_id, ball_id)
         return ball_id
+
+    def _set_ball_compliance(self, env_id, ball_id):
+        rng = self._ball_compliant_rng
+        if (rng.uniform() >= self._ball_compliant_prob):
+            return
+        stiffness = float(np.exp(rng.uniform(*np.log(self._ball_compliant_stiffness))))
+        mass = 80.0 * 4.0 / 3.0 * np.pi * self._ball_radius ** 3  # massa do asset (densidade 80)
+        damping = 2.0 * float(rng.uniform(*self._ball_compliant_zeta)) * np.sqrt(stiffness * mass)
+        friction = float(rng.uniform(*self._rand_ball_friction))
+        self._engine.set_obj_contact_material(env_id, ball_id, stiffness, damping, friction)
+        self._ball_compliant_friction[env_id] = friction
+        return
 
     def _build_sim_tensors(self, config):
         super()._build_sim_tensors(config)

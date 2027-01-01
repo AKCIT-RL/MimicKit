@@ -92,6 +92,8 @@ class IsaacLabEngine(engine.Engine):
         self._latest_cmd = dict()
         self._prev_cmd = dict()
         self._shape_counts = dict()
+        # (env_id, obj_id) -> material de contato criado antes do sim.reset (set_obj_contact_material)
+        self._contact_materials = dict()
         
         if ("control_mode" in config):
             self._control_mode = engine.ControlMode[config["control_mode"]]
@@ -142,6 +144,7 @@ class IsaacLabEngine(engine.Engine):
 
         self._build_envs()
         self._build_objs()
+        self._apply_contact_materials()
         self._build_ground_contact_sensors()
         self._filter_env_collisions()
 
@@ -730,12 +733,33 @@ class IsaacLabEngine(engine.Engine):
             view.set_coms(coms, idx)
         return
 
+    def set_obj_contact_material(self, env_id, obj_id, stiffness, damping, friction, restitution=0.0):
+        """Compliant (spring-damper) contact for one object of one env; call before initialize_sim().
+        PhysX drops the damping (and a positive restitution drops the spring) if the material is
+        rewritten through the tensor view, so set_obj_shape_props leaves these objects alone."""
+        self._contact_materials[(env_id, obj_id)] = (float(stiffness), float(damping), float(friction),
+                                                     float(restitution))
+        return
+
+    def _apply_contact_materials(self):
+        import isaaclab.sim as sim_utils
+        for (env_id, obj_id), (stiffness, damping, friction, restitution) in self._contact_materials.items():
+            cfg = sim_utils.RigidBodyMaterialCfg(static_friction=friction, dynamic_friction=friction,
+                                                 restitution=restitution, compliant_contact_stiffness=stiffness,
+                                                 compliant_contact_damping=damping)
+            mat_path = "/World/contact_materials/m{:d}_{:d}".format(env_id, obj_id)
+            cfg.func(mat_path, cfg)
+            sim_utils.bind_physics_material(OBJ_PATH_TEMPLATE.format(env_id, obj_id), mat_path)
+        return
+
     def set_obj_shape_props(self, env_id, obj_id, friction=None, restitution=None,
                             compliance=None, body_ids=None):
         """Per-env contact material of the object's shapes (restricted to body_ids when
         given, in the common order). PhysX has one friction coefficient per direction, so
         the Isaac Gym single friction is written as static = dynamic. `compliance` has no
         PhysX counterpart here and is ignored."""
+        if ((env_id, obj_id) in self._contact_materials):
+            return
         view = self._objs[obj_id].root_physx_view
         idx = torch.tensor([env_id], dtype=torch.int32)
         shape_ids = self._get_shape_ids(obj_id, body_ids)

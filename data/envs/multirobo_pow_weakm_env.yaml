@@ -1,0 +1,5 @@
+# nivel fraco (1,25 m/s): a velocidade so paga na direcao certa (r_speed *= r_dir). Sem isso a politica toca a bola de
+# raspao para ela sair devagar, e ela escapa 20-40 graus para o lado (powp_weak, powp_weakd)
+base: multirobo_pow_weakd_env.yaml
+set:
+  kick_pow_speed_dir_mult: true

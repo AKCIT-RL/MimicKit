@@ -9,4 +9,4 @@
 --save_int_models true
 --max_samples 25000000
 
---model_file output_lab/powp_mid2/model.pt
+--model_file output_lab/powp_mid2_best/model.pt

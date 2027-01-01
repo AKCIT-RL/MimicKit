@@ -1,0 +1,22 @@
+# Linha multi-robo, chute: campo plano (isaac_lab_engine_flat_field.yaml) com a fisica a 240 Hz
+# (isaac_lab_engine_sim240.yaml, docs/multirobo etapa 0).
+# it16: solver com 16/2 iteracoes (o Lab usa 4/0); o chute forte treinado em 4/0 nao passa para o MuJoCo.
+engine_name: "isaac_lab"
+
+control_mode: "pos"
+control_freq: 30
+sim_freq: 240
+env_spacing: 0
+# corpos e bolas nascem todos no mesmo ponto: os pares crescem com num_envs^2 e passam do padrao com 2048 envs
+gpu_found_lost_pairs_capacity: 8388608
+gpu_found_lost_aggregate_pairs_capacity: 67108864
+gpu_total_aggregate_pairs_capacity: 4194304
+
+ground:
+  type: "plane"
+  static_friction: 1.0
+  dynamic_friction: 1.0
+  restitution: 0.0
+
+# PhysX: [iteracoes de posicao, de velocidade]
+solver_iterations: [16, 2]

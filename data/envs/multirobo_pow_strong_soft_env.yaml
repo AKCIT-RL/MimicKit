@@ -1,0 +1,5 @@
+# Professor forte com contato macio (mola-amortecedor do PhysX) na bola de metade dos envs: faixas de rigidez e
+# amortecimento padrao do env (1e3-1e5 N/m, log; razao 0,5-1,5). Mesma config para todos os robos.
+base: multirobo_pow_strong_env.yaml
+set:
+  ball_compliant_prob: 0.5

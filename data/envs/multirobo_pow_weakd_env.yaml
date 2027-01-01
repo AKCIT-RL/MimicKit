@@ -1,0 +1,4 @@
+# nivel fraco (1,25 m/s) com a recompensa de direcao mais larga: com 10 graus ela e quase zero nos erros de 20-25 graus do powp_weak
+base: multirobo_pow_weak_env.yaml
+set:
+  kick_pow_dir_sigma_deg: 25.0

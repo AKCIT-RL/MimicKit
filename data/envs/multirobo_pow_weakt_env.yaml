@@ -1,0 +1,5 @@
+# nivel fraco (1,25 m/s): o lance que acaba depois do chute pago e corte de tempo, nao fim com valor 0. Com valor 0
+# chutar custa a renda futura de estilo (~7 por passo), e com ruido 0,05 T1 e T2 param ao lado da bola (powp_weak2)
+base: multirobo_pow_weakm_env.yaml
+set:
+  kick_pow_end_time: true

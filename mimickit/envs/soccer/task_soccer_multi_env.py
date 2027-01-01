@@ -18,6 +18,9 @@ Mesmos termos e pesos da classe base. O que depende do corpo (comum em envs/mult
                      pdok_ (pagos com a bola a ate 10 graus do alvo; >= 0,5 equivale a mediana <= 10)
   forca em niveis    kick_pow_p_set (desligado): p sorteado de uma lista fixa, e so em episodio que comeca chutando;
                      andar, e chutar depois de andar, seguem sem forca (gol, como no professor da troca)
+  fim apos o chute   kick_pow_end_time (desligado): o lance que acaba depois do chute pago e corte de tempo (TIME, o
+                     critico usa o valor do estado seguinte), nao fim com valor 0 (SUCC). Com SUCC chutar custa toda a
+                     renda futura de estilo e de ficar junto a bola, e esperar ao lado dela compensa
 
 reward_body_scale: false (versao "Sem normalizar recompensa", H1) devolve aos numeros da config, que sao os do corpo
 de referencia, so a recompensa: distancia de contato, altura minima, distancia entre os pes e comprimentos do estilo.
@@ -56,6 +59,7 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
         self._mb_stats = torch.zeros([len(self._body_set["bodies"]), 6], device=device, dtype=torch.float)
         # por corpo, no modo andar: passos, soma do erro de velocidade, soma do erro de giro
         self._mb_nav = torch.zeros([len(self._body_set["bodies"]), 3], device=device, dtype=torch.float)
+        self._kick_pow_end_time = bool(env_config.get("kick_pow_end_time", False))
         p_set = env_config.get("kick_pow_p_set", None)
         self._kick_pow_p_set = None if p_set is None else torch.tensor(p_set, device=device, dtype=torch.float)
         # por corpo, chute de forca: chutes pagos, dentro da tolerancia, soma do erro com sinal
@@ -276,6 +280,10 @@ class TaskSoccerMultiEnv(multi_body.MultiBodyMixin, task_soccer_env.TaskSoccerEn
         kicked = torch.logical_and(self._ep_min_foot_dist < self._kick_contact_dist, self._ep_peak_ball_speed > 1.0)
         super()._update_done()
         done = self._done_buf
+        if (self._kick_pow_end_time):
+            cut = (done == base_env.DoneFlags.SUCC.value) & self._kick_pow_active() & self._kick_pow_paid
+            done[cut] = base_env.DoneFlags.TIME.value
+            self._diag.add_sum("kick_pow_end_time", cut.float())
         ended = done != base_env.DoneFlags.NULL.value
         fell = (done == base_env.DoneFlags.FAIL.value) & ~self._ball_oob_buf
         sat = (torch.abs(self._engine.get_dof_forces(self._get_char_id())) >= 0.99 * self._torque_lim)

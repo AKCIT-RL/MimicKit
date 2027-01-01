@@ -1,0 +1,14 @@
+# Aluno final de um robo, 4 habilidades, num treino so: igual ao multirobo_final_c_args.txt (receita aprovada no T1), com 60M amostras (exps final_g1, final_t2).
+# O T1 somou 90M em tres fases, com a receita mudando entre elas; aqui a receita certa vale desde o inicio. So mudam --start e --body_set.
+--nav_teacher output_lab/navp16/model.pt
+--kick_teacher output_lab/kickp_full_open/model.pt
+--switch_teacher output_lab/switchp/model.pt
+--pow_teachers output_lab/powp_weak4_best/model.pt output_lab/powp_mid2_best/model.pt output_lab/powp_strong2_it150/model.pt
+--env_run output_lab/navp16
+--beta 0.1
+--num_envs 2048
+--horizon 32
+--max_samples 60000000
+--nav_cmd_prob 0.3
+--pow_prob 0.85
+--act_noise 0.0

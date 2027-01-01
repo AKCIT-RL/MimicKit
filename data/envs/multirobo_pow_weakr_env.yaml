@@ -1,0 +1,5 @@
+# nivel fraco (1,25 m/s): segundo toque custa 1500 em vez de 500. No powp_weak3 ele ocorre em ~11% dos chutes do G1 e do
+# T2, quase todo nos primeiros 0,75 s (dentro da janela do treino), e a 500 custa so ~55 por chute contra ~2000 de premio
+base: multirobo_pow_weakt_env.yaml
+set:
+  reward_kick_pow_retouch_w: -1500.0

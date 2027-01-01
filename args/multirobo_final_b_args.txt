@@ -1,0 +1,13 @@
+# Aluno final de um robo, 4 habilidades, com o dobro de episodios de forca (exp final_t1b): de 30% para ~60% do total. Mesma receita para T1, G1 e T2; so mudam --start e --body_set.
+# MR_ENTRY=../tools/multirobo/distill.py tools/multirobo/train.sh final_<robo>b args/multirobo_final_b_args.txt --start output_lab/aluno_<robo>/model.pt --body_set data/assets/multirobo/sets/<robo>_only.json
+--nav_teacher output_lab/navp16/model.pt
+--kick_teacher output_lab/kickp_full_open/model.pt
+--switch_teacher output_lab/switchp/model.pt
+--pow_teachers output_lab/powp_weak4_best/model.pt output_lab/powp_mid2_best/model.pt output_lab/powp_strong2_it150/model.pt
+--env_run output_lab/navp16
+--beta 0.1
+--num_envs 2048
+--horizon 32
+--max_samples 30000000
+--nav_cmd_prob 0.3
+--pow_prob 0.85

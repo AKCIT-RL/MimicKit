@@ -1,0 +1,13 @@
+# Aluno final, 4 habilidades: igual ao multirobo_final_c_args.txt, com nav_cmd_prob de volta a 0,5 (mais andar e troca nos dados; exp final_t1d).
+--nav_teacher output_lab/navp16/model.pt
+--kick_teacher output_lab/kickp_full_open/model.pt
+--switch_teacher output_lab/switchp/model.pt
+--pow_teachers output_lab/powp_weak4_best/model.pt output_lab/powp_mid2_best/model.pt output_lab/powp_strong2_it150/model.pt
+--env_run output_lab/navp16
+--beta 0.1
+--num_envs 2048
+--horizon 32
+--max_samples 30000000
+--nav_cmd_prob 0.5
+--pow_prob 0.85
+--act_noise 0.0

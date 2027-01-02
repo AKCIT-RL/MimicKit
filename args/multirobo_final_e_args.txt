@@ -1,0 +1,13 @@
+# Alunos finais com o professor forte powp_strong6: igual ao multirobo_final_full_args.txt, 30M sobre o aluno final (exps final_g1b, final_t2b, final_t1e).
+--nav_teacher output_lab/navp16/model.pt
+--kick_teacher output_lab/kickp_full_open/model.pt
+--switch_teacher output_lab/switchp/model.pt
+--pow_teachers output_lab/powp_weak4_best/model.pt output_lab/powp_mid2_best/model.pt output_lab/powp_strong6/model.pt
+--env_run output_lab/navp16
+--beta 0.1
+--num_envs 2048
+--horizon 32
+--max_samples 30000000
+--nav_cmd_prob 0.3
+--pow_prob 0.85
+--act_noise 0.0

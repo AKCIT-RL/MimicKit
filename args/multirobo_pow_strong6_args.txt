@@ -1,0 +1,12 @@
+--num_envs 2048
+--visualize false
+
+--engine_config data/engines/isaac_lab_engine_flat_field_sim240_it16.yaml
+--env_config data/envs/multirobo_pow_strong_soft_env.yaml
+--agent_config data/agents/multirobo_soccer_lownoise_agent.yaml
+
+--logger txt
+--save_int_models true
+--max_samples 12000000
+
+--model_file output_lab/powp_strong5/model.pt
